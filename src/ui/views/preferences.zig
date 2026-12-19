@@ -148,6 +148,7 @@ const WidgetId = enum(u16) {
     hk_slot_8 = 708,
     hk_slot_9 = 709,
     hk_slot_10 = 710,
+    hk_slot_11 = 711,
     hk_copy,
     hk_save,
     hk_pin,

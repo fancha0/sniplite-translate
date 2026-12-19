@@ -39,7 +39,7 @@ static HWND daemon;
 static int result = PENDING;
 static char reply[1536];
 static const char names[][12] = {
-    "capture","copy","quick","pin","toggle_pins","picker","record","ocr","ocr_copy","long","window"
+    "capture","copy","quick","pin","toggle_pins","picker","record","ocr","ocr_copy","long","window","translate"
 };
 _Static_assert(ARRAYSIZE(names) == SNIP_HOTKEY_COUNT, "hotkey names");
 

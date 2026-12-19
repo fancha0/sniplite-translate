@@ -77,6 +77,7 @@ pub fn build(b: *std.Build) void {
             .link_libc = true,
         }) });
         tests.root_module.addImport("labels", labels);
+        tests.root_module.linkSystemLibrary("z", .{});
         add_simd_assembly(b, tests.root_module, arch);
         test_step.dependOn(&b.addRunArtifact(tests).step);
     }
