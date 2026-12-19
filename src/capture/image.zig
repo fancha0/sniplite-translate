@@ -11,6 +11,7 @@ const draw = @import("../graphics/draw.zig");
 const AnnotationList = @import("../editor/history.zig").AnnotationList;
 const annotation = @import("../editor/annotation.zig");
 const Rotation = @import("rotation.zig").Rotation;
+const Translation = @import("translate.zig").Translation;
 const Rect = types.Rect;
 const Point = types.Point;
 
@@ -22,6 +23,11 @@ pub const Scene = struct {
     annotations: *const AnnotationList,
     selection: Rect,
     rotation: Rotation,
+    translation: ?*const Translation = null,
+
+    fn translated(self: Scene) bool {
+        return if (self.translation) |tr| tr.visible() else false;
+    }
 
     // Render scaled pins once at source resolution. Never resample the
     // preview into the saved image or change the editor's undo snapshots.
@@ -70,7 +76,7 @@ pub const Scene = struct {
     // desktop untouched for a later snapshot, edit or color sample.
     pub fn read_region(self: Scene, index: i32, disp: *const types.Display, target: ?[]u32) ?Image {
         const read = self.platform.capture_read orelse return null;
-        if (disp.pixels_bgra != null or disp.is_hdr or self.rotation.radians != 0 or self.annotations.items.items.len != 0) return null;
+        if (disp.pixels_bgra != null or disp.is_hdr or self.rotation.radians != 0 or self.annotations.items.items.len != 0 or self.translated()) return null;
         const area = self.selection.intersect(.{ .right = disp.pixel_width, .bottom = disp.pixel_height });
         if (area.is_empty()) return null;
         const pixels = self.buffer(pixel_count(area), target) orelse return null;
@@ -99,7 +105,8 @@ pub const Scene = struct {
 
         const pixels = self.buffer(count, target) orelse return null;
         const image = Image{ .pixels = pixels, .width = output.width(), .height = output.height() };
-        const marked = self.annotations.items.items.len != 0;
+        const translation = if (self.translated()) self.translation else null;
+        const marked = self.annotations.items.items.len != 0 or translation != null;
         if (rotated and !marked and !transparent) {
             // Sample the frozen desktop directly, even when its rows are padded.
             self.rotation.crop_rows(self.selection, area, background, stride, pixels);
@@ -130,7 +137,7 @@ pub const Scene = struct {
                 .clip = area,
                 .background = if (transparent) &bg else null,
             };
-            self.annotations.render_all(null, &dst, &bg, disp.scale_factor, self.platform);
+            self.annotations.render_scene(null, &dst, &bg, disp.scale_factor, self.platform, translation);
         }
         if (rotated) self.rotation.crop(self.selection, area, canvas, pixels);
         return image;

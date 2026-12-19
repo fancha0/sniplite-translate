@@ -694,6 +694,11 @@ static NSString *menu_label(NSString *title, uint32_t slot) {
     snip_core_on_action(SNIP_ACTION_OCR_SHOW);
 }
 
+- (void)onTranslate:(id)sender {
+    (void)sender;
+    snip_core_on_action(SNIP_ACTION_TRANSLATE);
+}
+
 - (void)menuNeedsUpdate:(NSMenu *)menu {
     [menu removeAllItems];
     menu.autoenablesItems = NO;
@@ -704,6 +709,7 @@ static NSString *menu_label(NSString *title, uint32_t slot) {
     [menu addItemWithTitle:menu_label(macos_label("Scrolling Capture"), SNIP_HOTKEY_LONG) action:@selector(onLong:) keyEquivalent:@""].enabled = idle;
     if (snip_core_settings().ocr_enabled)
         [menu addItemWithTitle:menu_label(macos_label("Recognize Text"), SNIP_HOTKEY_OCR) action:@selector(onOCR:) keyEquivalent:@""].enabled = idle;
+    [menu addItemWithTitle:menu_label(macos_label("Translate Screen"), SNIP_HOTKEY_TRANSLATE) action:@selector(onTranslate:) keyEquivalent:@""].enabled = idle;
     int state = macos_record_state();
     [menu addItemWithTitle:macos_label("Record GIF") action:@selector(onGif:) keyEquivalent:@""].enabled = idle && !state;
     [menu addItemWithTitle:menu_label(macos_label("Record Screen"), SNIP_HOTKEY_RECORD) action:@selector(onRecord:) keyEquivalent:@""].enabled = idle && !state;
@@ -851,6 +857,12 @@ int main(int argc, const char **argv) {
         plat.pin_toggle_all = macos_pin_toggle_all;
         plat.pin_move_editor = macos_pin_move_editor;
         plat.ocr_recognize_async = macos_ocr_recognize_async;
+        plat.ocr_recognize_lines_async = macos_ocr_recognize_lines_async;
+        plat.translate_request = macos_translate_request;
+        plat.notify = macos_notify_utf8;
+        plat.translate_settings = macos_translate_settings;
+        plat.translate_image_base64 = macos_translate_image_base64;
+        plat.translate_image_free = macos_translate_image_free;
         plat.settings_show = macos_settings_show;
         plat.config_path = macos_config_path;
         plat.config_read = snip_config_read;

@@ -84,7 +84,8 @@ typedef enum {
     SNIP_ACTION_RECORD_GIF = 12,
     SNIP_ACTION_SAVE_SCREEN = 13,
     SNIP_ACTION_SAVE_WINDOW = 14,
-    SNIP_ACTION_CLOSE_PINS = 15
+    SNIP_ACTION_CLOSE_PINS = 15,
+    SNIP_ACTION_TRANSLATE = 16
 } snip_action_t;
 
 /* Semantic roles of retained compositor layers for zero-upload movement. */

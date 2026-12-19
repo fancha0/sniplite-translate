@@ -10,6 +10,13 @@ const editor_tools = @import("../editor/tools.zig");
 
 pub const version = "2.0";
 pub const product = "sniplite " ++ version;
+pub const TRANSLATE_DEEPL_DEFAULT_URL = "https://api-free.deepl.com/v2/translate";
+
+fn smallDefault(comptime text: []const u8, comptime size: usize) [size]u8 {
+    var buf: [size]u8 = @splat(0);
+    @memcpy(buf[0..text.len], text);
+    return buf;
+}
 
 pub const Language = enum(i32) {
     system = 0,
@@ -117,6 +124,17 @@ pub const Config = struct {
     // OCR
     ocr_enabled: bool = true,
     ocr_preserve_table: bool = true,
+
+    // Translation (macOS)
+    translate_enabled: bool = false,
+    translate_provider: i32 = 0,
+    translate_multimodal: bool = false,
+    translate_vision_size: i32 = 1,
+    translate_target: i32 = 0,
+    translate_base_url: [256]u8 = @splat(0),
+    translate_model: [128]u8 = @splat(0),
+    translate_custom_target: [96]u8 = @splat(0),
+    translate_deepl_url: [256]u8 = smallDefault(TRANSLATE_DEEPL_DEFAULT_URL, 256),
 
     // Hotkeys & Exclusions
     hotkey_priority: bool = true,
@@ -267,8 +285,138 @@ pub const Config = struct {
                 self.editor_keys = def.editor_keys;
             },
             8 => self.auto_update = def.auto_update,
+            10 => {
+                self.translate_enabled = def.translate_enabled;
+                self.translate_provider = def.translate_provider;
+                self.translate_multimodal = def.translate_multimodal;
+                self.translate_vision_size = def.translate_vision_size;
+                self.translate_target = def.translate_target;
+                @memset(&self.translate_base_url, 0);
+                @memset(&self.translate_model, 0);
+                @memset(&self.translate_custom_target, 0);
+                self.translate_deepl_url = def.translate_deepl_url;
+            },
             else => {},
         }
+    }
+
+    pub const TRANSLATE_TARGET_COUNT = 10;
+    pub const translate_target_codes = [_][]const u8{ "auto", "zh-CN", "zh-TW", "en", "ja", "ko", "fr", "de", "es", "custom" };
+    pub const TRANSLATE_VISION_SIDES = [_]i32{ 768, 1024, 1280, 1600 };
+    pub const TRANSLATE_PROVIDER_COUNT = 2;
+
+    pub fn translate_provider_index(self: *const Config) usize {
+        return @intCast(std.math.clamp(self.translate_provider, 0, TRANSLATE_PROVIDER_COUNT - 1));
+    }
+
+    pub fn translate_is_deepl(self: *const Config) bool {
+        return self.translate_provider_index() == 1;
+    }
+
+    pub fn translate_deepl_base(self: *const Config) []const u8 {
+        const value = std.mem.sliceTo(&self.translate_deepl_url, 0);
+        return if (value.len != 0) value else TRANSLATE_DEEPL_DEFAULT_URL;
+    }
+
+    pub fn translate_deepl_target_code(self: *const Config, buf: []u8) []const u8 {
+        const idx = self.translate_target_index();
+        if (idx == TRANSLATE_TARGET_COUNT - 1) {
+            const custom = std.mem.trim(u8, self.translate_custom_name(), " \t");
+            if (custom.len != 0) {
+                const n = @min(custom.len, buf.len);
+                for (custom[0..n], 0..) |c, i| buf[i] = std.ascii.toUpper(c);
+                return buf[0..n];
+            }
+        }
+        const code = self.translate_target_code();
+        if (std.mem.eql(u8, code, "zh-CN")) return "ZH-HANS";
+        if (std.mem.eql(u8, code, "zh-TW")) return "ZH-HANT";
+        if (std.mem.eql(u8, code, "en")) return "EN-US";
+        if (std.mem.eql(u8, code, "ja")) return "JA";
+        if (std.mem.eql(u8, code, "ko")) return "KO";
+        if (std.mem.eql(u8, code, "fr")) return "FR";
+        if (std.mem.eql(u8, code, "de")) return "DE";
+        if (std.mem.eql(u8, code, "es")) return "ES";
+        return "EN-US";
+    }
+
+    pub fn translate_target_index(self: *const Config) usize {
+        return @intCast(std.math.clamp(self.translate_target, 0, TRANSLATE_TARGET_COUNT - 1));
+    }
+
+    pub fn translate_vision_index(self: *const Config) usize {
+        return @intCast(std.math.clamp(self.translate_vision_size, 0, TRANSLATE_VISION_SIDES.len - 1));
+    }
+
+    pub fn translate_vision_max_side(self: *const Config) i32 {
+        return TRANSLATE_VISION_SIDES[self.translate_vision_index()];
+    }
+
+    pub fn translate_custom_name(self: *const Config) []const u8 {
+        return std.mem.sliceTo(&self.translate_custom_target, 0);
+    }
+
+    pub fn translate_base(self: *const Config) []const u8 {
+        return std.mem.sliceTo(&self.translate_base_url, 0);
+    }
+
+    pub fn translate_model_name(self: *const Config) []const u8 {
+        return std.mem.sliceTo(&self.translate_model, 0);
+    }
+
+    // Resolve "auto" against the active UI language. Custom falls back to auto when blank.
+    pub fn translate_target_code(self: *const Config) []const u8 {
+        const idx = self.translate_target_index();
+        if (idx != 0 and idx != TRANSLATE_TARGET_COUNT - 1) return translate_target_codes[idx];
+        if (idx == TRANSLATE_TARGET_COUNT - 1 and self.translate_custom_name().len != 0) return "custom";
+        return switch (self.active_language()) {
+            .zh_cn, .zh_tw => "en",
+            else => "zh-CN",
+        };
+    }
+
+    pub fn translate_target_prompt(self: *const Config, buf: []u8) []const u8 {
+        const idx = self.translate_target_index();
+        if (idx == TRANSLATE_TARGET_COUNT - 1) {
+            const custom = std.mem.trim(u8, self.translate_custom_name(), " \t");
+            if (custom.len != 0) return std.fmt.bufPrint(buf, "{s}", .{custom}) catch "English";
+        }
+        const code = self.translate_target_code();
+        return if (std.mem.eql(u8, code, "zh-CN")) "Simplified Chinese" else if (std.mem.eql(u8, code, "zh-TW")) "Traditional Chinese" else if (std.mem.eql(u8, code, "en")) "English" else if (std.mem.eql(u8, code, "ja")) "Japanese" else if (std.mem.eql(u8, code, "ko")) "Korean" else if (std.mem.eql(u8, code, "fr")) "French" else if (std.mem.eql(u8, code, "de")) "German" else if (std.mem.eql(u8, code, "es")) "Spanish" else std.fmt.bufPrint(buf, "{s}", .{code}) catch "English";
+    }
+
+    pub fn translate_target_short(self: *const Config, buf: []u8) []const u8 {
+        const idx = self.translate_target_index();
+        if (idx == TRANSLATE_TARGET_COUNT - 1 and self.translate_custom_name().len != 0) {
+            const custom = std.mem.trim(u8, self.translate_custom_name(), " \t");
+            if (custom.len != 0) {
+                var end = @min(custom.len, 4);
+                while (end > 0 and (custom[end] & 0xc0) == 0x80) end -= 1;
+                return std.fmt.bufPrint(buf, "{s}", .{custom[0..end]}) catch "••";
+            }
+        }
+        const code = self.translate_target_code();
+        const short = if (std.mem.eql(u8, code, "zh-CN")) "简" else if (std.mem.eql(u8, code, "zh-TW")) "繁" else if (std.mem.eql(u8, code, "en")) "En" else if (std.mem.eql(u8, code, "ja")) "日" else if (std.mem.eql(u8, code, "ko")) "한" else if (std.mem.eql(u8, code, "fr")) "Fr" else if (std.mem.eql(u8, code, "de")) "De" else if (std.mem.eql(u8, code, "es")) "Es" else "En";
+        return std.fmt.bufPrint(buf, "{s}", .{short}) catch short;
+    }
+
+    pub fn translate_ready(self: *const Config) bool {
+        if (!self.translate_enabled) return false;
+        if (self.translate_is_deepl()) {
+            if (std.mem.trim(u8, self.translate_deepl_base(), " \t\r\n").len == 0) return false;
+        } else {
+            if (self.translate_base().len == 0 or self.translate_model_name().len == 0) return false;
+        }
+        if (self.translate_target_index() == TRANSLATE_TARGET_COUNT - 1 and std.mem.trim(u8, self.translate_custom_name(), " \t").len == 0) return false;
+        return true;
+    }
+
+    // Store UTF-8 text into one of the fixed small settings buffers.
+    pub fn set_small(buf: []u8, text: []const u8) bool {
+        if (text.len >= buf.len or !std.unicode.utf8ValidateSlice(text) or std.mem.indexOfAny(u8, text, "\x00\r\n") != null) return false;
+        @memset(buf, 0);
+        @memcpy(buf[0..text.len], text);
+        return true;
     }
 
     // Reject overlong UTF-8 paths instead of storing a partial folder name.

@@ -48,6 +48,8 @@ pub const ToolbarButtonId = enum(u8) {
     action_long,
     action_ocr,
     action_ocr_copy,
+    action_translate,
+    action_translate_lang,
     action_rec,
     action_pin,
     action_save,
@@ -63,11 +65,12 @@ pub const Actions = struct {
     capture_region: bool,
     platform: *const types.Platform,
 
-    pub fn visible(id: ToolbarButtonId, pin: bool, ocr: bool) bool {
+    pub fn visible(id: ToolbarButtonId, pin: bool, ocr: bool, translate: bool) bool {
         return switch (id) {
             .none => false,
             .action_long, .action_rec => !pin,
             .action_ocr, .action_ocr_copy => ocr,
+            .action_translate, .action_translate_lang => translate and !pin,
             else => true,
         };
     }
@@ -108,7 +111,7 @@ pub const PropActionId = enum(u8) {
 // The command dispatcher and the localized hints share the same bindings.
 pub const button_keys = [@backingInt(ToolbarButtonId.action_ok) + 1]config.EditorAction{
     .none, .rect, .ellipse, .line, .arrow,    .pen,    .marker, .mosaic, .text, .number, .spot, .lens, .none,
-    .undo, .redo, .long,    .ocr,  .ocr_copy, .record, .pin,    .save,   .none, .copy,
+    .undo, .redo, .long,    .ocr,  .ocr_copy, .none,   .none,   .record, .pin,  .save,   .none, .copy,
 };
 
 // A stationary control keeps its timer even when the pointer moves within it.
@@ -144,6 +147,8 @@ pub const Hover = struct {
             .tool_number => l.tr(.number_hint),
             .tool_text => l.tr(.text_hint),
             .action_pin => l.tr(.pin_to_the_screen),
+            .action_translate => l.tr(.translate),
+            .action_translate_lang => l.tr(.translate_target),
             .action_close => return l.tr(.cancel_esc),
             .action_ok => if (pin) return l.tr(.done_enter) else l.tr(.copy_enter),
             else => l.editor_name(action),
@@ -236,6 +241,7 @@ pub const PropBarState = struct {
     tool: ToolKind = .none,
     groups: Groups = .{},
     show_ocr: bool = true,
+    show_translate: bool = false,
     pin_edit: bool = false,
     size_index: u8 = 1,
     custom_size: i32 = 0,
@@ -408,6 +414,7 @@ pub const Popup = struct {
     hover: ?u16 = null,
     grab: ?i32 = null,
     opacity: bool = false,
+    langs: bool = false,
     families: []const [:0]const u8 = &.{},
     commands: [11]ToolbarButtonId = @splat(.none),
 
@@ -480,6 +487,8 @@ fn button_icon(btn: ToolbarButtonId) icons.IconKind {
         .action_rec => .rec,
         .action_ocr => .ocr,
         .action_ocr_copy => .ocr_copy,
+        .action_translate => .translate,
+        .action_translate_lang => .translate,
         .action_pin => .pin,
         .action_save => .save,
         .action_close => .close,
@@ -493,8 +502,8 @@ fn button_icon(btn: ToolbarButtonId) icons.IconKind {
 pub const ToolbarLayout = struct {
     bar_rect: Rect = .{},
     prop_rect: Rect = .{},
-    buttons: [18]ToolbarButtonId = @splat(.none),
-    button_rects: [18]Rect = @splat(.{}),
+    buttons: [22]ToolbarButtonId = @splat(.none),
+    button_rects: [22]Rect = @splat(.{}),
     sep_rects: [6]Rect = @splat(.{}),
     sep_count: usize = 0,
     size_rects: [3]Rect = @splat(.{}),
@@ -595,7 +604,7 @@ pub const ToolbarLayout = struct {
     pub fn compute(sel: Rect, bounds: Rect, scale: f32, show_props: bool, state: PropBarState, position: ?types.Point) ToolbarLayout {
         var b = ToolbarLayout{ .stroke = state.groups.stroke };
         const gap = px(6, scale);
-        const count: i32 = 16 + 2 * @as(i32, @intFromBool(state.show_ocr)) - 2 * @as(i32, @intFromBool(state.pin_edit));
+        const count: i32 = 16 + 2 * @as(i32, @intFromBool(state.show_ocr)) + 2 * @as(i32, @intFromBool(state.show_translate)) - 2 * @as(i32, @intFromBool(state.pin_edit));
         const split = count * px(30, scale) + 2 * (px(9, scale) + px(4, scale)) > bounds.width();
         var bs = @min(px(30, scale), 255);
         var tw: i32 = 0;
@@ -643,12 +652,13 @@ pub const ToolbarLayout = struct {
             .tool_mosaic,                    .tool_text,                                    .tool_number,
             .tool_spot,                      .tool_lens,                                    .action_undo,
             .action_redo,                    .action_long,                                  .action_rec,
-            .action_ocr,                     .action_ocr_copy,                              .action_pin,
+            .action_ocr,                     .action_ocr_copy,                              .action_translate,
+            .action_translate_lang,          .action_pin,
             .action_save,                    .action_close,                                 .action_ok,
         };
         var n: usize = 0;
         for (order, 0..) |id, i| {
-            if (!Actions.visible(id, state.pin_edit, state.show_ocr)) continue;
+            if (!Actions.visible(id, state.pin_edit, state.show_ocr, state.show_translate)) continue;
             if (i == 8 and split) {
                 row.x = x + b.pad;
                 row.y += bs;
@@ -683,7 +693,7 @@ pub const ToolbarLayout = struct {
         var width = self.button * 6;
         const row = @divTrunc(self.button * 4, 5);
         for (ids) |id| {
-            if (!Actions.visible(id, state.pin_edit, state.show_ocr) or !actions.enabled(id)) continue;
+            if (!Actions.visible(id, state.pin_edit, state.show_ocr, state.show_translate) or !actions.enabled(id)) continue;
             menu.commands[menu.count] = id;
             menu.count += 1;
             width = @max(width, command_row(id, cfg, host, null, .{ .bottom = row }, 0));
@@ -696,7 +706,7 @@ pub const ToolbarLayout = struct {
         const bars = self.bar_rect.unite(self.prop_rect);
         const top = bars.top - bounds.top;
         const bottom = bounds.bottom - bars.bottom;
-        const height = if (options.commands[0] == .none and options.families.len == 0) self.button else @divTrunc(self.button * 4, 5);
+        const height = if (options.commands[0] == .none and options.families.len == 0 and !options.langs) self.button else @divTrunc(self.button * 4, 5);
         const room = @max(1, top, bottom);
         const row = @max(1, @min(height, @divTrunc(room, @min(3, count))));
         // A long list can show fewer rows on the clear side of the bars.
@@ -807,7 +817,7 @@ fn stroke_icon(s: *const draw.Surface, r: Rect, size: f32, choice: u8, ink: u32)
     if (choice >= 3) draw.draw_convex_polygon(s, &.{ x + 17 * u, y + 3 * u, x + 9 * u, y + 5 * u, x + 15 * u, y + 11 * u }, ink, 255);
 }
 
-pub fn render_toolbar(pixels: []u32, b: *const ToolbarLayout, active: ToolKind, hovered: ToolbarButtonId, pressed: ToolbarButtonId, actions: Actions, pal: *const UiPalette) void {
+pub fn render_toolbar(pixels: []u32, b: *const ToolbarLayout, active: ToolKind, hovered: ToolbarButtonId, pressed: ToolbarButtonId, actions: Actions, pal: *const UiPalette, cfg: *const config.Config, platform: *const types.Platform) void {
     const s = surface(pixels, b.bar_rect, pal);
     const scale = float(b.button) / 30;
     for (b.sep_rects[0..b.sep_count]) |r| draw.fill_rect(&s, r, pal.sep);
@@ -821,7 +831,15 @@ pub fn render_toolbar(pixels: []u32, b: *const ToolbarLayout, active: ToolKind, 
         }
         const ink = if (id == .action_ok) pal.ok_green else pal.button_ink(disabled, selected);
         const size = float(px(18, scale));
-        if ((id == .tool_arrow or id == .tool_line) and b.stroke % 3 != 0) {
+        if (id == .action_translate_lang) {
+            var short_buf: [24]u8 = undefined;
+            const label = cfg.translate_target_short(&short_buf);
+            text_draw.render_native_text(&s, platform, @divTrunc(r.left + r.right, 2) - px(2, scale), @divTrunc(r.top + r.bottom, 2), float(b.button) * 0.36, false, label, ink, 255, true);
+            const ax = float(r.right) - float(b.button) * 0.22;
+            const ay = float(r.top + r.bottom) * 0.5;
+            const a = float(b.button) * 0.09;
+            draw.draw_polyline(&s, &.{ ax - a, ay - a * 0.5, ax, ay + a * 0.5, ax + a, ay - a * 0.5 }, @max(1, a * 0.5), ink, 255, false);
+        } else if ((id == .tool_arrow or id == .tool_line) and b.stroke % 3 != 0) {
             stroke_icon(&s, r, size, b.stroke, ink);
         } else {
             icon(&s, r, size, if (id == .tool_arrow and b.stroke >= 6) .arrow_uniform else button_icon(id), ink);
@@ -919,12 +937,26 @@ pub fn render_popup(pixels: []u32, menu: Popup, state: PropBarState, pal: *const
         const i: u16 = @intCast(idx);
         const r = menu.item(i);
         const id = if (menu.commands[0] == .none) ToolbarButtonId.none else menu.commands[i];
-        const selected = if (id == .none) i == menu.selected else id == tool_button(state.tool);
+        const selected = if (menu.langs) i == cfg.translate_target_index() else if (id == .none) i == menu.selected else id == tool_button(state.tool);
         _ = row.paint(&s, r, pal.button_bg(.{ .hovered = menu.hover == i, .selected = selected }));
         if (id != .none) {
             const ink = pal.button_ink(false, selected);
             icon(&s, box(r.left, r.top, menu.row, menu.row), float(menu.row) * 0.65, button_icon(id), ink);
             _ = command_row(id, cfg, platform orelse continue, &s, r, ink);
+        } else if (menu.langs) {
+            const pad = @divTrunc(menu.row, 3);
+            const label_box = box(r.left + pad, r.top, r.width() - 2 * pad, r.height());
+            const l = Locale{ .language = cfg.active_language() };
+            var it = std.mem.splitScalar(u8, l.tr(.translate_target_choices), '|');
+            var name: []const u8 = "";
+            var sel: u16 = 0;
+            while (it.next()) |part| : (sel += 1) {
+                if (sel == i) {
+                    name = part;
+                    break;
+                }
+            }
+            family_label(&s, platform orelse continue, label_box, float(menu.row) * 0.54, name, pal.button_ink(false, selected));
         } else if (menu.families.len != 0) {
             const pad = @divTrunc(menu.row, 3);
             const label = box(r.left + pad, r.top, r.width() - 2 * pad, r.height());

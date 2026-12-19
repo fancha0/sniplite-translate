@@ -278,3 +278,28 @@ rec_saved	Recording saved	录屏已保存	螢幕錄影已儲存	録画を保存�
 rec_interrupted	Recording interrupted. Clip saved	录屏中断，已保存录制内容	錄影中斷，已儲存錄製內容	録画が中断されました。録画済みの映像を保存しました	녹화가 중단되어 녹화한 영상을 저장했습니다	Enregistrement interrompu. Vidéo enregistrée	Aufnahme unterbrochen. Video gespeichert	Grabación interrumpida. Vídeo guardado
 pin_border	Show borders on new pins	贴图默认显示边框	貼圖預設顯示邊框	新しいピンに枠線を表示	새 고정 이미지에 테두리 표시	Bordure des nouvelles épingles	Rahmen für neue Pins	Mostrar borde en imágenes nuevas
 pin_shadow	Show shadows on new pins	贴图默认显示阴影	貼圖預設顯示陰影	新しいピンに影を表示	새 고정 이미지에 그림자 표시	Ombre des nouvelles épingles	Schatten für neue Pins	Mostrar sombra en imágenes nuevas
+page_translate	Translation	翻译	翻譯	翻訳	번역	Traduction	Übersetzung	Traducción
+translate	Translate	翻译	翻譯	翻訳	번역	Traduire	Übersetzen	Traducir
+translate_enabled	Enable translation	启用翻译	啟用翻譯	翻訳を有効にする	번역 사용	Activer la traduction	Übersetzung aktivieren	Activar traducción
+translate_privacy	The selected text or image is sent to the translation service you configure.	选区中的文字或图片会发送到你配置的翻译服务。	選取區域中的文字或圖片會傳送到你設定的翻譯服務。	選択範囲のテキストまたは画像は、設定した翻訳サービスに送信されます。	선택 영역의 텍스트 또는 이미지가 설정한 번역 서비스로 전송됩니다.	Le texte ou l’image de la zone sélectionnée est envoyé au service de traduction configuré.	Der Text oder das Bild im ausgewählten Bereich wird an den konfigurierten Übersetzungsdienst gesendet.	El texto o la imagen del área seleccionada se envía al servicio de traducción configurado.
+translate_base_url	API base URL	API 地址	API 位址	API ベース URL	API 기본 URL	URL de base de l’API	API-Basis-URL	URL base de la API
+translate_model	Model	模型	模型	モデル	모델	Modèle	Modell	Modelo
+translate_api_key	API key	API 密钥	API 金鑰	API キー	API 키	Clé API	API-Schlüssel	Clave API
+translate_key_saved	API key is stored in Keychain	API 密钥已保存在钥匙串	API 金鑰已儲存在鑰匙圈	API キーはキーチェーンに保存されています	API 키가 키체인에 저장되어 있습니다	La clé API est stockée dans le trousseau	API-Schlüssel ist im Schlüsselbund gespeichert	La clave API está guardada en el Llavero
+translate_key_missing	API key is not set	未设置 API 密钥	未設定 API 金鑰	API キーが未設定です	API 키가 설정되지 않았습니다	Clé API non définie	API-Schlüssel nicht festgelegt	Clave API sin configurar
+translate_target	Target language	目标语言	目標語言	翻訳先の言語	대상 언어	Langue cible	Zielsprache	Idioma de destino
+translate_custom_language	Custom language	自定义语言	自訂語言	カスタム言語	사용자 지정 언어	Langue personnalisée	Eigene Sprache	Idioma personalizado
+translate_test	Test connection	测试连接	測試連線	接続をテスト	연결 테스트	Tester la connexion	Verbindung testen	Probar conexión
+translate_target_choices	Auto|简体中文|繁體中文|English|日本語|한국어|Français|Deutsch|Español|Custom	跟随界面语言|简体中文|繁體中文|English|日本語|한국어|Français|Deutsch|Español|自定义	跟隨介面語言|简体中文|繁體中文|English|日本語|한국어|Français|Deutsch|Español|自訂	UI 言語に従う|简体中文|繁體中文|English|日本語|한국어|Français|Deutsch|Español|カスタム	UI 언어 따르기|简体中文|繁體中文|English|日本語|한국어|Français|Deutsch|Español|사용자 지정	Suivre la langue de l’interface|简体中文|繁體中文|English|日本語|한국어|Français|Deutsch|Español|Personnalisée	Wie Oberfläche|简体中文|繁體中文|English|日本語|한국어|Français|Deutsch|Español|Eigene	Según la interfaz|简体中文|繁體中文|English|日本語|한국어|Français|Deutsch|Español|Personalizado
+translate_no_text	No text recognized	没有识别到文字	沒有辨識到文字	文字が見つかりません	텍스트를 찾지 못했습니다	Aucun texte trouvé	Kein Text gefunden	No se encontró texto
+translate_failed	Translation failed. Check the translation settings.	翻译失败，请检查翻译设置。	翻譯失敗，請檢查翻譯設定。	翻訳に失敗しました。翻訳設定を確認してください。	번역에 실패했습니다. 번역 설정을 확인하세요.	Échec de la traduction. Vérifiez les paramètres.	Übersetzung fehlgeschlagen. Prüfen Sie die Einstellungen.	Error de traducción. Revisa la configuración.
+translate_translating	Translating…	正在翻译…	正在翻譯…	翻訳中…	번역 중…	Traduction…	Übersetze…	Traduciendo…
+translate_multimodal	Multimodal one-step processing (experimental)	多模态一步处理（实验）	多模態一步處理（實驗）	マルチモーダル一括処理（実験的）	멀티모달 일괄 처리(실험적)	Traitement multimodal en une étape (expérimental)	Multimodale Verarbeitung in einem Schritt (experimentell)	Procesamiento multimodal en un paso (experimental)
+translate_multimodal_note	Sends the selected image to the vision model; no local OCR is used.	直接发送选区图片给视觉模型；不使用本地 OCR。	直接傳送選取區域圖片給視覺模型；不使用本機 OCR。	選択範囲の画像をビジョンモデルに送信します。ローカル OCR は使用しません。	선택 영역 이미지를 비전 모델로 전송합니다. 로컬 OCR은 사용하지 않습니다.	Envoie l’image sélectionnée au modèle de vision ; aucun OCR local.	Sendet das ausgewählte Bild an das Vision-Modell; kein lokales OCR.	Envía la imagen seleccionada al modelo de visión; sin OCR local.
+translate_vision_size	Vision image size	视觉图片边长	視覺圖片邊長	画像の最大辺	이미지 최대 변	Taille de l’image	Bildgröße	Tamaño de imagen
+translate_provider	Translation service	翻译服务	翻譯服務	翻訳サービス	번역 서비스	Service de traduction	Übersetzungsdienst	Servicio de traducción
+translate_provider_openai	OpenAI-compatible	OpenAI 兼容	OpenAI 相容	OpenAI 互換	OpenAI 호환	Compatible OpenAI	OpenAI-kompatibel	Compatible con OpenAI
+translate_provider_deepl	DeepL	DeepL	DeepL	DeepL	DeepL	DeepL	DeepL	DeepL
+translate_deepl_note	DeepL translates text only; local OCR runs first.	DeepL 仅支持文本翻译，选区会先在本地进行 OCR。	DeepL 僅支援文字翻譯，選取區域會先在本機進行 OCR。	DeepL はテキストのみ対応のため、先にローカル OCR を実行します。	DeepL은 텍스트만 지원하므로 먼저 로컬 OCR을 실행합니다.	DeepL ne traduit que le texte ; un OCR local s’exécute d’abord.	DeepL übersetzt nur Text; zuerst läuft lokales OCR.	DeepL solo traduce texto; primero se ejecuta OCR local.
+translate_deepl_note_pro	Free key: api-free.deepl.com · Pro key: api.deepl.com	Free Key 用 api-free.deepl.com，Pro Key 用 api.deepl.com	Free 金鑰用 api-free.deepl.com，Pro 金鑰用 api.deepl.com	Free キー: api-free.deepl.com · Pro キー: api.deepl.com	Free 키: api-free.deepl.com · Pro 키: api.deepl.com	Clé Free : api-free.deepl.com · Clé Pro : api.deepl.com	Free-Schlüssel: api-free.deepl.com · Pro-Schlüssel: api.deepl.com	Clave Free: api-free.deepl.com · Clave Pro: api.deepl.com
+translate_deepl_url	DeepL API URL	DeepL API 地址	DeepL API 位址	DeepL API URL	DeepL API URL	URL de l’API DeepL	DeepL-API-URL	URL de la API de DeepL

@@ -22,6 +22,7 @@ pub const NavGlyph = enum(u8) {
     update = 8,
     about = 9,
     help = 10,
+    translate = 11,
 };
 
 // Helper drawing a scaled polyline on the 24-unit glyph grid.
@@ -200,6 +201,14 @@ fn nav_program(glyph: NavGlyph) []const icons.IconOp {
             .{ .kind = .bezier, .pts = &.{ 12.2, 7.0, 14.4, 7.0, 15.5, 8.2, 15.5, 9.8 } },
             .{ .kind = .bezier, .pts = &.{ 15.5, 9.8, 15.5, 11.9, 12.1, 12.4, 12.1, 14.6 } },
             .{ .pts = &.{ 12.1, 17.0, 12.1, 17.3 } },
+        },
+        .translate => &.{
+            .{ .pts = &.{ 3, 18, 7.5, 6, 12, 18 } },
+            .{ .pts = &.{ 4.6, 14.2, 10.4, 14.2 } },
+            .{ .pts = &.{ 15, 8, 21, 8 } },
+            .{ .pts = &.{ 18, 4, 18, 8 } },
+            .{ .pts = &.{ 18, 8, 13.5, 18 } },
+            .{ .pts = &.{ 17.5, 12, 21, 18 } },
         },
     };
 }

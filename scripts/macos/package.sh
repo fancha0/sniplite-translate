@@ -49,6 +49,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSUIElement</key><true/>
   <key>LSEnvironment</key><dict><key>MallocLargeCache</key><string>0</string></dict>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsArbitraryLoads</key><true/>
+  </dict>
   <key>NSMicrophoneUsageDescription</key>
   <string>Include your voice in screen recordings when you select the microphone.</string>
 </dict>

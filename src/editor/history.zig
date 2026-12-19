@@ -372,6 +372,18 @@ pub const AnnotationList = struct {
         scale: f32,
         platform: ?*const types.Platform,
     ) void {
+        self.render_scene(live_anno, dst, src_bg, scale, platform, null);
+    }
+
+    pub fn render_scene(
+        self: *const AnnotationList,
+        live_anno: ?*const Annotation,
+        dst: *const draw.Surface,
+        src_bg: ?*const draw.Surface,
+        scale: f32,
+        platform: ?*const types.Platform,
+        translation: ?*const @import("../capture/translate.zig").Translation,
+    ) void {
         const holes = Spotlights{ .items = self.items.items, .live = live_anno };
         var scan = holes;
         const masked = scan.next() != null;
@@ -379,6 +391,9 @@ pub const AnnotationList = struct {
             // The preview starts transparent. Write the premultiplied mask
             // directly instead of blending it over millions of zeroes.
             dst.clear(dst.clip, if (masked) @as(u32, draw.spotlight_alpha) << 24 else 0);
+        }
+        if (translation) |tr| tr.render(dst, platform);
+        if (dst.viewport != null) {
             var it = holes;
             while (it.next()) |hole| dst.clear(hole, 0);
         } else if (masked) draw.draw_spotlight(dst, holes);

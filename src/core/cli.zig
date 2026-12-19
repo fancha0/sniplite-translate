@@ -19,7 +19,7 @@ const pages = [_][]const u8{ "general", "capture", "pin", "record", "picker", "o
 const keys = [actions.HOTKEY_COUNT][]const u8{
     "--hotkey",          "--copy-hotkey", "--quick-hotkey",  "--pin-hotkey",
     "--toggle-hotkey",   "--pick-hotkey", "--record-hotkey", "--ocr-hotkey",
-    "--ocr-copy-hotkey", "--long-hotkey", "--window-hotkey",
+    "--ocr-copy-hotkey", "--long-hotkey", "--window-hotkey", "--translate-hotkey",
 };
 
 pub const Request = extern struct {

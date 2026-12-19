@@ -24,6 +24,7 @@ const Rect = types.Rect;
 const NavGlyph = glyphs.NavGlyph;
 
 pub const RIPPLE_MS: f64 = 320.0;
+const vision_size_choices = [_][]const u8{ "768 px", "1024 px", "1280 px", "1600 px" };
 
 // OS host action codes returned by mouse clicks on native-action buttons.
 pub const HostAction = enum(u32) {
@@ -41,6 +42,17 @@ pub const HostAction = enum(u32) {
     remove_ocr = 15,
     apply_field = 16,
     reset_field = 17,
+    test_translate = 18,
+    apply_translate_url = 19,
+    apply_translate_model = 20,
+    apply_translate_key = 21,
+    apply_translate_custom = 22,
+    apply_translate_deepl_url = 23,
+};
+
+const ExtraField = struct {
+    action: HostAction = .none,
+    rect: Rect = .{},
 };
 
 const WidgetKind = enum(u8) {
@@ -69,6 +81,7 @@ const WidgetId = enum(u16) {
     nav_permissions = 17,
     nav_update = 18,
     nav_about = 19,
+    nav_translate = 20,
     // General
     lang_combo = 100,
     theme_combo = 101,
@@ -167,6 +180,18 @@ const WidgetId = enum(u16) {
     upd_manual,
     about_github = 950,
     restore_defaults = 999,
+    // Translation
+    tr_enabled = 1000,
+    tr_target = 1001,
+    tr_test = 1002,
+    tr_url_apply = 1003,
+    tr_model_apply = 1004,
+    tr_key_apply = 1005,
+    tr_custom_apply = 1006,
+    tr_multimodal = 1007,
+    tr_vision_size = 1008,
+    tr_provider = 1009,
+    tr_deepl_url_apply = 1010,
 };
 
 const Widget = struct {
@@ -227,6 +252,9 @@ pub const PrefsUi = struct {
     permission_rect: Rect = .{},
     field_rect: Rect = .{},
     field: HostAction = .none,
+    extra_fields: [4]ExtraField = @splat(.{}),
+    field_count: usize = 0,
+    translate_has_key: bool = false,
     update: @import("../../core/update.zig").State = .{},
     // push() writes each slot before advancing the readable prefix.
     widgets: [96]Widget = undefined,
@@ -256,7 +284,7 @@ pub const PrefsUi = struct {
 
     // Switch active page and reset scroll/dropdown state.
     pub fn set_page(self: *PrefsUi, page_index: u32) void {
-        self.active_page = @min(page_index, 9);
+        self.active_page = @min(page_index, if (builtin.os.tag == .macos) @as(u32, 10) else 9);
         self.scroll_y = 0;
         self.blur();
     }
@@ -286,22 +314,30 @@ pub const PrefsUi = struct {
         self.permission_rect = .{};
         self.field_rect = .{};
         self.field = .none;
+        self.field_count = 0;
 
+        const include_translate = builtin.os.tag == .macos;
         const locale = i18n.Locale{ .language = cfg.active_language() };
         self.choice_count = 0;
         const rail_w = rail_width(width, scale);
         const nav_pad_x = dip(scale, 6);
-        const nav_h = @min(dip(scale, 39), @max(1, @divTrunc(height - dip(scale, 12), if (self.include_permissions_page) @as(i32, 10) else 9)));
+        const nav_pages = [_]u32{ 0, 1, 2, 3, 4, 5, 10, 6, 7, 8, 9 };
+        const nav_total: i32 = if (include_translate)
+            (if (self.include_permissions_page) @as(i32, 11) else 10)
+        else
+            (if (self.include_permissions_page) @as(i32, 10) else 9);
+        const nav_h = @min(dip(scale, 39), @max(1, @divTrunc(height - dip(scale, 12), nav_total)));
 
         var ny = dip(scale, 6);
-        for (0..10) |page| {
+        for (nav_pages) |page| {
+            if (page == 10 and !include_translate) continue;
             if (page == 7 and !self.include_permissions_page) continue;
             self.push(.{
                 .kind = .nav,
-                .id = @as(WidgetId, @fromBackingInt(@intCast(@backingInt(WidgetId.nav_general) + page))),
+                .id = if (page == 10) .nav_translate else @as(WidgetId, @fromBackingInt(@intCast(@backingInt(WidgetId.nav_general) + page))),
                 .rect = Rect{ .left = nav_pad_x, .top = ny, .right = rail_w - nav_pad_x, .bottom = ny + nav_h },
-                .label = locale.tr(@fromBackingInt(@intCast(page))),
-                .glyph = @as(NavGlyph, @fromBackingInt(@intCast(page))),
+                .label = if (page == 10) locale.tr(.page_translate) else locale.tr(@fromBackingInt(@intCast(page))),
+                .glyph = if (page == 10) .translate else @as(NavGlyph, @fromBackingInt(@intCast(page))),
                 .selected = self.active_page == page,
                 .in_rail = true,
             });
@@ -320,7 +356,7 @@ pub const PrefsUi = struct {
         var y = dip(scale, 18) - self.scroll_y;
 
         // Page title (23pt semibold).
-        const page_title = locale.tr(@fromBackingInt(@intCast(self.active_page)));
+        const page_title = if (self.active_page == 10) locale.tr(.page_translate) else locale.tr(@fromBackingInt(@intCast(self.active_page)));
         self.push(.{
             .kind = .title,
             .rect = Rect{ .left = x0, .top = y, .right = x0 + pane_w, .bottom = y + dip(scale, 36) },
@@ -463,7 +499,7 @@ pub const PrefsUi = struct {
                 // PG_HOTKEYS
                 self.add_heading_help(platform, x0, &y, pane_w, scale, locale.tr(.global_hotkeys), locale.tr(.click_to_record_esc_or));
                 self.add_check_help(platform, x0, &y, pane_w, row_h, gap, scale, .hk_priority, locale.tr(.hotkey_priority), cfg.hotkey_priority, locale.tr(.hotkey_priority_hint));
-                const hk_labels: [config.HOTKEY_COUNT]i18n.StringId = .{ .page_capture, .capture_and_copy, .save_full_screen, .pin_clipboard, .toggle_pins, .color_picker, .record_screen, .ocr_text, .ocr_copy, .long_screenshot, .save_active_window };
+                const hk_labels: [config.HOTKEY_COUNT]i18n.StringId = .{ .page_capture, .capture_and_copy, .save_full_screen, .pin_clipboard, .toggle_pins, .color_picker, .record_screen, .ocr_text, .ocr_copy, .long_screenshot, .save_active_window, .translate };
                 for (0..config.HOTKEY_COUNT + config.EDITOR_COUNT) |row| {
                     // Preserve the 1.x display order without changing persisted slot numbers.
                     const i = switch (row) {
@@ -563,11 +599,41 @@ pub const PrefsUi = struct {
                 y += dip(scale, 10);
                 self.add_button(x0, &y, btn_w, row_h, gap, .about_github, locale.tr(.open_github_repository));
             },
+            10 => {
+                // PG_TRANSLATE
+                self.add_choice(.checkbox, x0, &y, pane_w, row_h, gap, .tr_enabled, locale.tr(.translate_enabled), cfg.translate_enabled);
+                self.add_text(x0, &y, pane_w, scale, locale.tr(.translate_privacy));
+                self.add_combo(x0, &y, split, field_w, row_h, gap, .tr_provider, locale.tr(.translate_provider), self.options(locale, &.{ .translate_provider_openai, .translate_provider_deepl }), cfg.translate_provider_index());
+                if (cfg.translate_is_deepl()) {
+                    self.add_text(x0, &y, pane_w, scale, locale.tr(.translate_deepl_note));
+                    self.add_text(x0, &y, pane_w, scale, locale.tr(.translate_deepl_note_pro));
+                    y += dip(scale, 6);
+                    self.add_field_row(x0, &y, split, field_w, row_h, gap, scale, locale.tr(.translate_deepl_url), cfg.translate_deepl_base(), pane_w, .apply_translate_deepl_url, .tr_deepl_url_apply, locale);
+                } else {
+                    self.add_choice(.checkbox, x0, &y, pane_w, row_h, gap, .tr_multimodal, locale.tr(.translate_multimodal), cfg.translate_multimodal);
+                    if (cfg.translate_multimodal) {
+                        self.add_text(x0, &y, pane_w, scale, locale.tr(.translate_multimodal_note));
+                        self.add_combo(x0, &y, split, field_w, row_h, gap, .tr_vision_size, locale.tr(.translate_vision_size), &vision_size_choices, cfg.translate_vision_index());
+                    }
+                    y += dip(scale, 6);
+                    self.add_field_row(x0, &y, split, field_w, row_h, gap, scale, locale.tr(.translate_base_url), cfg.translate_base(), pane_w, .apply_translate_url, .tr_url_apply, locale);
+                    self.add_field_row(x0, &y, split, field_w, row_h, gap, scale, locale.tr(.translate_model), cfg.translate_model_name(), pane_w, .apply_translate_model, .tr_model_apply, locale);
+                }
+                self.add_field_row(x0, &y, split, field_w, row_h, gap, scale, locale.tr(.translate_api_key), "", pane_w, .apply_translate_key, .tr_key_apply, locale);
+                self.add_text(x0, &y, pane_w, scale, locale.tr(if (self.translate_has_key) .translate_key_saved else .translate_key_missing));
+                const targets = self.translate_targets(locale);
+                self.add_combo(x0, &y, split, field_w, row_h, gap, .tr_target, locale.tr(.translate_target), targets, cfg.translate_target_index());
+                if (cfg.translate_target_index() == config.Config.TRANSLATE_TARGET_COUNT - 1) {
+                    self.add_field_row(x0, &y, split, field_w, row_h, gap, scale, locale.tr(.translate_custom_language), cfg.translate_custom_name(), pane_w, .apply_translate_custom, .tr_custom_apply, locale);
+                }
+                y += dip(scale, 8);
+                self.add_button(x0, &y, btn_w, row_h, gap, .tr_test, locale.tr(.translate_test));
+            },
             else => {},
         }
 
         // Bottom "恢复默认 / Restore Defaults" button matching preferences_pages.inc line 370.
-        if (self.active_page <= 6 or self.active_page == 8) {
+        if (self.active_page <= 6 or self.active_page == 8 or self.active_page == 10) {
             y += dip(scale, 16);
             self.add_button(x0, &y, btn_w, row_h, 0, .restore_defaults, locale.tr(.restore_defaults));
         }
@@ -585,6 +651,10 @@ pub const PrefsUi = struct {
             if (!self.field_rect.is_empty()) {
                 self.field_rect.top += delta;
                 self.field_rect.bottom += delta;
+            }
+            for (self.extra_fields[0..self.field_count]) |*ef| {
+                ef.rect.top += delta;
+                ef.rect.bottom += delta;
             }
             self.scroll_y = clipped;
         }
@@ -716,6 +786,35 @@ pub const PrefsUi = struct {
         y.* += row_h + gap;
     }
 
+    fn translate_targets(self: *PrefsUi, locale: i18n.Locale) []const []const u8 {
+        const first = self.choice_count;
+        var names = std.mem.splitScalar(u8, locale.tr(.translate_target_choices), '|');
+        while (names.next()) |name| {
+            if (self.choice_count >= self.choice_labels.len) break;
+            self.choice_labels[self.choice_count] = name;
+            self.choice_count += 1;
+        }
+        return self.choice_labels[first..self.choice_count];
+    }
+
+    fn add_field_row(self: *PrefsUi, x: i32, y: *i32, split: i32, field_w: i32, row_h: i32, gap: i32, scale: f32, label: []const u8, value: []const u8, pane_w: i32, action: HostAction, button_id: WidgetId, locale: i18n.Locale) void {
+        const apply_w = dip(scale, 76);
+        const field_left = x + split;
+        const field_right = @min(field_left + field_w, x + pane_w - apply_w - gap);
+        self.push(.{ .kind = .text, .rect = Rect{ .left = x, .top = y.*, .right = field_left - gap, .bottom = y.* + row_h }, .label = label });
+        if (self.field_count < self.extra_fields.len) {
+            self.extra_fields[self.field_count] = .{
+                .action = action,
+                .rect = .{ .left = field_left, .top = y.*, .right = field_right, .bottom = y.* + row_h },
+            };
+            self.field_count += 1;
+        }
+        var row = y.*;
+        self.add_button(x + pane_w - apply_w, &row, apply_w, row_h, gap, button_id, locale.tr(.apply));
+        _ = value;
+        y.* += row_h + gap;
+    }
+
     fn add_path(self: *PrefsUi, x: i32, y: *i32, w: i32, row_h: i32, gap: i32, scale: f32, id: WidgetId, path: []const u8, locale: i18n.Locale) void {
         const bw = dip(scale, 84);
         var left = x;
@@ -788,6 +887,27 @@ pub const PrefsUi = struct {
     // without discarding the uncommitted text in the host.
     pub fn native_field_rect(self: *const PrefsUi) Rect {
         const r = self.field_rect;
+        if (r.bottom <= 0 or r.top >= self.last_height) return .{};
+        if (self.open_combo_id != .none) {
+            for (self.widgets[0..self.widget_count]) |*w| {
+                if (w.id == self.open_combo_id and !self.combo_popup_rect(w).intersect(r).is_empty()) return .{};
+            }
+        }
+        return r;
+    }
+
+    pub fn native_field_count(self: *const PrefsUi) u32 {
+        return @intCast(self.field_count);
+    }
+
+    pub fn native_field_action_at(self: *const PrefsUi, index: u32) HostAction {
+        if (index >= self.field_count) return .none;
+        return self.extra_fields[index].action;
+    }
+
+    pub fn native_field_rect_at(self: *const PrefsUi, index: u32) Rect {
+        if (index >= self.field_count) return .{};
+        const r = self.extra_fields[index].rect;
         if (r.bottom <= 0 or r.top >= self.last_height) return .{};
         if (self.open_combo_id != .none) {
             for (self.widgets[0..self.widget_count]) |*w| {
@@ -872,13 +992,6 @@ pub const PrefsUi = struct {
         if (self.open_combo_id != .none) {
             for (self.widgets[0..self.widget_count]) |*w| {
                 if (w.id != self.open_combo_id) continue;
-                // The owner's second press closes the popup even in a cramped
-                // viewport where the list and the field can overlap.
-                if (kind == .down and w.rect.contains(x, y)) {
-                    self.open_combo_id = .none;
-                    self.hovered_combo_row = -1;
-                    return .none;
-                }
                 const pop = self.combo_popup_rect(w);
                 if (pop.contains(x, y)) {
                     const row = combo_rows(pop, self.last_scale).index(y);
@@ -894,10 +1007,17 @@ pub const PrefsUi = struct {
                         out_config_changed.* = true;
                         return .none;
                     }
-                } else {
-                    self.hovered_combo_row = -1;
-                    if (kind == .down) self.open_combo_id = .none;
+                    return .none;
                 }
+                // The owner's second press closes the popup when the click
+                // lands on the field itself rather than on a visible row.
+                if (kind == .down and w.rect.contains(x, y)) {
+                    self.open_combo_id = .none;
+                    self.hovered_combo_row = -1;
+                    return .none;
+                }
+                self.hovered_combo_row = -1;
+                if (kind == .down) self.open_combo_id = .none;
                 break;
             }
         }
@@ -932,8 +1052,8 @@ pub const PrefsUi = struct {
 
             switch (w.kind) {
                 .nav => {
-                    const page = @backingInt(w.id) - @backingInt(WidgetId.nav_general);
-                    self.set_page(page);
+                    const page: i32 = if (w.id == .nav_translate) 10 else @backingInt(w.id) - @backingInt(WidgetId.nav_general);
+                    self.set_page(@intCast(page));
                     return .none;
                 },
                 .combo => {
@@ -1095,6 +1215,8 @@ pub const PrefsUi = struct {
             .pick_live => cfg.picker_live = !cfg.picker_live,
             .ocr_enabled => cfg.ocr_enabled = !cfg.ocr_enabled,
             .ocr_table => cfg.ocr_preserve_table = !cfg.ocr_preserve_table,
+            .tr_enabled => cfg.translate_enabled = !cfg.translate_enabled,
+            .tr_multimodal => cfg.translate_multimodal = !cfg.translate_multimodal,
             .hk_priority => cfg.hotkey_priority = !cfg.hotkey_priority,
             .hk_fullscreen => cfg.yield_hotkey_fullscreen = !cfg.yield_hotkey_fullscreen,
             else => {},
@@ -1116,6 +1238,9 @@ pub const PrefsUi = struct {
             .rec_audio => cfg.rec_audio = @intCast(@min(idx, 3)),
             .rec_fps => cfg.rec_fps_index = cfg.rec_format.rate_index(idx),
             .rec_quality => cfg.rec_quality = @fromBackingInt(@intCast(@as(i32, @intCast(@min(idx, 3))))),
+            .tr_target => cfg.translate_target = @intCast(std.math.clamp(idx, 0, config.Config.TRANSLATE_TARGET_COUNT - 1)),
+            .tr_vision_size => cfg.translate_vision_size = @intCast(std.math.clamp(idx, 0, config.Config.TRANSLATE_VISION_SIDES.len - 1)),
+            .tr_provider => cfg.translate_provider = @intCast(std.math.clamp(idx, 0, config.Config.TRANSLATE_PROVIDER_COUNT - 1)),
             else => {},
         }
     }
@@ -1139,13 +1264,19 @@ pub const PrefsUi = struct {
             .upd_manual => return .manual_update,
             .about_github => return .open_github,
             .field_apply => return .apply_field,
+            .tr_test => return .test_translate,
+            .tr_url_apply => return .apply_translate_url,
+            .tr_deepl_url_apply => return .apply_translate_deepl_url,
+            .tr_model_apply => return .apply_translate_model,
+            .tr_key_apply => return .apply_translate_key,
+            .tr_custom_apply => return .apply_translate_custom,
             .restore_defaults => {
                 cfg.restore_page_defaults(self.active_page);
                 out_changed.* = true;
                 if (self.active_page == 6) {
                     if (self.temporary) |keys| @memset(keys, @splat(0));
                 }
-                return if (self.field != .none) .reset_field else .none;
+                return if (self.field != .none or self.active_page == 10) .reset_field else .none;
             },
             else => return .none,
         }
@@ -1233,6 +1364,9 @@ pub const PrefsUi = struct {
         const field = Button{ .radius = 5.0 * scale };
         if (!self.field_rect.is_empty()) {
             _ = field.paint(&pane_surf, self.field_rect, pal.field);
+        }
+        for (self.extra_fields[0..self.field_count]) |ef| {
+            if (!ef.rect.intersect(clip).is_empty()) _ = field.paint(&pane_surf, ef.rect, pal.field);
         }
         for (self.widgets[0..self.widget_count], 0..) |*w, idx| {
             if (w.rect.intersect(clip).is_empty()) continue;

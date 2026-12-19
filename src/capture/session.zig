@@ -20,6 +20,7 @@ const events = @import("../core/events.zig");
 const capture_image = @import("image.zig");
 const hdr_png = @import("../graphics/hdr.zig");
 const config = @import("../core/config.zig");
+const i18n = @import("../core/i18n.zig");
 
 const rotation_ui = @import("rotation.zig");
 const Rotation = rotation_ui.Rotation;
@@ -31,7 +32,7 @@ const DIM_PREMUL_BGRA: u32 = 0x70000000;
 
 // An entry point chooses one purpose before the host presents frame one.
 // Committing a selection consumes it. Interrupting a drag keeps it.
-pub const Intent = enum { edit, picker, copy, record, gif, long, ocr_show, ocr_copy };
+pub const Intent = enum { edit, picker, copy, record, gif, long, ocr_show, ocr_copy, translate };
 
 const Phase = enum {
     idle,
@@ -51,6 +52,7 @@ const ResizeHandle = selection_ui.ResizeHandle;
 const magnifier = @import("magnifier.zig");
 
 const recognition = @import("recognition.zig");
+const translate_mod = @import("translate.zig");
 const output_types = @import("output.zig");
 pub const CaptureSink = output_types.CaptureSink;
 const CaptureReply = output_types.CaptureReply;
@@ -72,6 +74,12 @@ pub const OverlaySession = struct {
     // Only completed module installations are exposed to the editor.
     modules: struct { ocr: bool = false } = .{},
     ocr: recognition.Panel = .{},
+    translate: translate_mod.Translation,
+    translate_dirty_full: bool = false,
+    translate_has_undo: bool = false,
+    translate_undo_len: usize = 0,
+    store_cb: ?*const fn (ctx: ?*anyopaque) callconv(.c) void = null,
+    store_ctx: ?*anyopaque = null,
     sampling_color: bool = false,
 
     displays: types.DisplayList = .{},
@@ -189,6 +197,7 @@ pub const OverlaySession = struct {
             .allocator = allocator,
             .platform = platform,
             .cfg = cfg,
+            .translate = translate_mod.Translation.init(allocator, platform, cfg),
         };
     }
 
@@ -206,6 +215,7 @@ pub const OverlaySession = struct {
         self.clear_live_anno();
         self.clear_edit_snapshot();
         self.annotations.deinit(self.allocator);
+        self.translate.deinit();
         self.clear_families();
         self.release_surfaces();
     }
@@ -275,6 +285,13 @@ pub const OverlaySession = struct {
         return self.modules.ocr and self.cfg.ocr_enabled and self.platform.ocr_recognize_async != null;
     }
 
+    pub fn translate_available(self: *const OverlaySession) bool {
+        if (!self.cfg.translate_ready() or self.platform.translate_request == null) return false;
+        if (self.cfg.translate_multimodal and !self.cfg.translate_is_deepl())
+            return self.platform.translate_image_base64 != null and self.platform.translate_image_free != null;
+        return self.has_ocr() and self.platform.ocr_recognize_lines_async != null;
+    }
+
     pub fn set_ocr_installed(self: *OverlaySession, ready_now: bool) void {
         if (self.modules.ocr == ready_now) return;
         self.modules.ocr = ready_now;
@@ -301,6 +318,7 @@ pub const OverlaySession = struct {
                     .groups = self.groups,
                     .pin_edit = self.pin_edit,
                     .show_ocr = self.has_ocr(),
+                    .show_translate = self.translate_available(),
                     .custom_size = a.custom_size,
                     .zoom = a.lens_zoom_milli,
                     .zoom_limit = if (a.tool == .lens) a.lens(self.selection).limit else 6000,
@@ -329,6 +347,7 @@ pub const OverlaySession = struct {
             .groups = self.groups,
             .pin_edit = self.pin_edit,
             .show_ocr = self.has_ocr(),
+            .show_translate = self.translate_available(),
             .custom_size = self.custom_sizes[@backingInt(self.active_tool)],
             .zoom = self.lens_zoom_milli,
             .size_index = self.size_index,
@@ -363,6 +382,7 @@ pub const OverlaySession = struct {
     pub fn begin(self: *OverlaySession, intent: Intent) bool {
         if (self.phase != .idle) return false;
         if ((intent == .ocr_show or intent == .ocr_copy) and !self.has_ocr()) return false;
+        if (intent == .translate and !self.translate_available()) return false;
         const cap_begin = self.platform.capture_begin orelse return false;
 
         // The native host can now choose a small live tile instead of a full capture.
@@ -424,6 +444,9 @@ pub const OverlaySession = struct {
         self.clear_live_anno();
         self.clear_edit_snapshot();
         self.annotations.clear(self.allocator);
+        self.translate.hide();
+        self.translate_has_undo = false;
+        self.translate_dirty_full = false;
         self.clear_families();
         self.last_badge_w = -1;
         self.last_badge_h = -1;
@@ -596,6 +619,9 @@ pub const OverlaySession = struct {
         self.clear_live_anno();
         self.clear_edit_snapshot();
         self.annotations.clear(self.allocator);
+        self.translate.hide();
+        self.translate_has_undo = false;
+        self.translate_dirty_full = false;
         self.clear_families();
         if (self.platform.capture_end) |end_fn| {
             end_fn(self.platform.context);
@@ -940,6 +966,7 @@ pub const OverlaySession = struct {
             .gif, .record => self.finish_record(intent == .gif or self.cfg.rec_format == .gif),
             .long => self.finish_long_capture(),
             .ocr_show, .ocr_copy => self.finish_ocr(intent == .ocr_copy),
+            .translate => self.enter_translate_mode(),
         }
     }
 
@@ -994,7 +1021,7 @@ pub const OverlaySession = struct {
     fn update_popup_hover(self: *OverlaySession, immediate: bool) void {
         self.dirty_popup = true;
         // Opacity and command rows already show their labels.
-        if (!self.popup.opacity and self.popup.commands[0] == .none and self.popup.families.len == 0) {
+        if (!self.popup.opacity and !self.popup.langs and self.popup.commands[0] == .none and self.popup.families.len == 0) {
             if (self.popup.hover) |i| return self.set_hover(.{ .rect = self.popup.item(i), .item = .{ .variant = @intCast(i) } }, immediate);
         }
         self.set_hover(.{}, false);
@@ -1009,7 +1036,7 @@ pub const OverlaySession = struct {
 
     fn actions(self: *const OverlaySession) toolbar.Actions {
         return .{
-            .undo = self.annotations.can_undo(),
+            .undo = self.annotations.can_undo() or self.translate_can_undo(),
             .redo = self.annotations.can_redo(),
             .capture_region = self.capture_region() != null,
             .platform = self.platform,
@@ -1017,7 +1044,7 @@ pub const OverlaySession = struct {
     }
 
     pub fn accepts(self: *const OverlaySession, id: toolbar.ToolbarButtonId) bool {
-        if (!toolbar.Actions.visible(id, self.pin_edit, self.has_ocr())) return false;
+        if (!toolbar.Actions.visible(id, self.pin_edit, self.has_ocr(), self.translate_available())) return false;
         // Grouped tools and hosts without layers may have no button rectangle.
         return toolbar.button_to_tool(id) != null or self.actions().enabled(id);
     }
@@ -2271,6 +2298,23 @@ pub const OverlaySession = struct {
     }
 
     fn choose_popup(self: *OverlaySession, row: u16) void {
+        if (self.popup.langs) {
+            const idx: i32 = @intCast(@min(row, config.Config.TRANSLATE_TARGET_COUNT - 1));
+            if (idx != self.cfg.translate_target) {
+                self.cfg.translate_target = idx;
+                self.store_preference();
+                self.translate_has_undo = false;
+                self.translate.active = true;
+                self.translate.cancel();
+                self.translate_dirty_full = true;
+                self.dirty_canvas = true;
+                self.dirty_layers = true;
+                self.dirty_toolbar = true;
+                self.canvas_bounds = .{};
+                self.canvas_area = .{};
+            }
+            return;
+        }
         if (self.popup.families.len != 0) {
             if (row == self.popup.selected) return;
             const family = if (row == 0) null else self.popup.families[row].ptr;
@@ -2603,6 +2647,7 @@ pub const OverlaySession = struct {
         }
         switch (btn) {
             .action_undo, .action_redo => {
+                if (btn == .action_undo and self.consume_translate_undo()) return;
                 if (btn == .action_undo and !self.annotations.can_undo()) return;
                 if (btn == .action_redo and !self.annotations.can_redo()) return;
                 self.discard_draft();
@@ -2619,6 +2664,8 @@ pub const OverlaySession = struct {
             .action_save => self.finish_save(),
             .action_ocr => self.run_selection(.ocr_show),
             .action_ocr_copy => self.run_selection(.ocr_copy),
+            .action_translate => self.toggle_translate(),
+            .action_translate_lang => self.open_translate_lang_popup(),
             .action_rec => self.run_selection(.record),
             .action_long => self.run_selection(.long),
             .action_close => self.leave(.close),
@@ -2698,7 +2745,30 @@ pub const OverlaySession = struct {
             .annotations = &self.annotations,
             .selection = self.selection,
             .rotation = self.rotation,
+            .translation = if (self.translate.visible()) &self.translate else null,
         };
+    }
+
+    fn base_scene(self: *const OverlaySession) capture_image.Scene {
+        return .{
+            .allocator = self.allocator,
+            .platform = self.platform,
+            .annotations = &self.annotations,
+            .selection = self.selection,
+            .rotation = self.rotation,
+            .translation = null,
+        };
+    }
+
+    // OCR reads the original capture without an existing translated overlay.
+    fn build_translation_source(self: *OverlaySession) ?capture_image.Image {
+        if (self.pin_edit) return null;
+        const image = self.base_scene();
+        if (!self.pin_edit) {
+            const disp = &self.displays.displays[@intCast(self.active_display)];
+            if (image.read_region(self.active_display, disp, null)) |result| return result;
+        }
+        return image.render(self.ensure_cpu_pixels() orelse return null, false, null);
     }
 
     pub fn build_output_image(self: *OverlaySession) ?capture_image.Image {
@@ -2770,7 +2840,7 @@ pub const OverlaySession = struct {
     }
 
     fn encode_hdr(self: *OverlaySession, disp: *const types.Display) ![]u8 {
-        const layer = if (self.annotations.items.items.len == 0) null else self.compose(true, null) orelse return error.NoLayer;
+        const layer = if (self.annotations.items.items.len == 0 and !self.translate.visible()) null else self.compose(true, null) orelse return error.NoLayer;
         defer if (layer) |img| self.allocator.free(img.pixels);
         return hdr_png.encode(self.allocator, disp, self.selection, self.rotation, if (layer) |img| img.pixels else null);
     }
@@ -2970,6 +3040,139 @@ pub const OverlaySession = struct {
 
     pub fn dismiss_ocr(self: *OverlaySession, notify: bool) void {
         self.ocr.dismiss(self.platform, notify);
+    }
+
+    fn store_preference(self: *OverlaySession) void {
+        if (self.store_cb) |cb| cb(self.store_ctx);
+    }
+
+    fn enter_translate_mode(self: *OverlaySession) void {
+        if (!self.translate_available()) return;
+        self.translate.active = true;
+        self.translate_has_undo = false;
+        self.dirty_toolbar = true;
+        self.dirty_layers = true;
+    }
+
+    fn toggle_translate(self: *OverlaySession) void {
+        if (!self.translate_available()) return;
+        if (self.translate.active) {
+            self.translate.active = false;
+            if (self.translate.status != .done) self.translate.cancel();
+        } else {
+            self.translate.active = true;
+            if (self.translate.status != .done) self.translate.cancel();
+        }
+        self.translate_has_undo = false;
+        self.translate_dirty_full = true;
+        self.dirty_canvas = true;
+        self.dirty_layers = true;
+        self.dirty_toolbar = true;
+        self.canvas_bounds = .{};
+        self.canvas_area = .{};
+        self.flush_layers();
+    }
+
+    fn open_translate_lang_popup(self: *OverlaySession) void {
+        if (!self.translate_available()) return;
+        const anchor = self.tb_layout.button_rect(.action_translate_lang) orelse return;
+        const selected: u16 = @intCast(self.cfg.translate_target_index());
+        const menu = toolbar.Popup{
+            .count = config.Config.TRANSLATE_TARGET_COUNT,
+            .selected = selected,
+            .hover = selected,
+            .langs = true,
+        };
+        const width = @max(self.tb_layout.button * 4, @as(i32, 140));
+        self.popup = self.tb_layout.place_popup(self.control_bounds(), self.selection, anchor.left, width, menu);
+        self.dirty_popup = true;
+        self.update_popup_hover(false);
+    }
+
+    fn translate_can_undo(self: *const OverlaySession) bool {
+        return self.translate.visible() and self.translate_has_undo and self.annotations.undo_ops.items.len == self.translate_undo_len;
+    }
+
+    fn consume_translate_undo(self: *OverlaySession) bool {
+        if (!self.translate_can_undo()) return false;
+        self.translate.hide();
+        self.translate_has_undo = false;
+        self.translate_dirty_full = true;
+        self.dirty_canvas = true;
+        self.dirty_layers = true;
+        self.dirty_toolbar = true;
+        self.canvas_bounds = .{};
+        self.canvas_area = .{};
+        self.picked_anno = null;
+        self.typing_text = false;
+        self.flush_layers();
+        return true;
+    }
+
+    fn translate_changed_cb(ctx: ?*anyopaque) callconv(.c) void {
+        const self: *OverlaySession = @ptrCast(@alignCast(ctx orelse return));
+        if (self.translate.status == .done and self.translate.visible()) {
+            self.translate_has_undo = true;
+            self.translate_undo_len = self.annotations.undo_ops.items.len;
+        }
+        self.translate_dirty_full = true;
+        self.dirty_canvas = true;
+        self.dirty_layers = true;
+        self.dirty_toolbar = true;
+        self.canvas_bounds = .{};
+        self.canvas_area = .{};
+        if (self.is_active()) self.flush_layers();
+    }
+
+    fn start_translate_job(self: *OverlaySession, geometry: translate_mod.Geometry) void {
+        const img = self.build_translation_source() orelse return;
+        self.translate.owner = self;
+        self.translate.on_change = translate_changed_cb;
+        self.translate_has_undo = false;
+        self.translate_dirty_full = true;
+        self.canvas_bounds = .{};
+        self.canvas_area = .{};
+        self.dirty_canvas = true;
+        self.dirty_layers = true;
+        self.dirty_toolbar = true;
+        if (!self.translate.begin(geometry, img.pixels, img.width, img.height)) {
+            if (self.platform.notify) |show| {
+                const locale = i18n.Locale{ .language = self.cfg.active_language() };
+                const msg = locale.tr(.translate_failed);
+                show(self.platform.context, msg.ptr, msg.len);
+            }
+        }
+    }
+
+    fn follow_translate(self: *OverlaySession) void {
+        if (!self.translate.active) return;
+        if (self.phase != .editing or self.sliding or self.is_editing_text() or self.selection.is_empty()) return;
+        if (!self.translate_available() or self.rotation.radians != 0) {
+            if (self.translate.busy or self.translate.visible() or self.translate.lines.len != 0) {
+                self.translate.cancel();
+                self.translate_has_undo = false;
+                self.translate_dirty_full = true;
+                self.dirty_canvas = true;
+                self.dirty_layers = true;
+                self.canvas_bounds = .{};
+                self.canvas_area = .{};
+            }
+            return;
+        }
+        const geom = translate_mod.Geometry{
+            .session = self.stream.session,
+            .display = self.active_display,
+            .selection = self.selection,
+            .rotation = self.rotation.radians,
+            .stitch_len = self.stitch_canvas.len,
+        };
+        const same = self.translate.sameGeometry(geom);
+        if (self.translate.busy) {
+            if (same) return;
+            self.translate.cancel();
+        }
+        if (same and (self.translate.status == .done or self.translate.status == .failed)) return;
+        self.start_translate_job(geom);
     }
 
     // One outstanding request per session. Coalesce changes while a worker runs
@@ -3234,6 +3437,7 @@ pub const OverlaySession = struct {
         // 2. Empty selections never allocate an annotation backing store.
         const live_ptr: ?*const annotation.Annotation = if (self.live_anno) |*l| l else null;
         var area = if (self.dirty_canvas and has_sel) self.annotations.preview_bounds(live_ptr, sel, s) else Rect{};
+        if (self.dirty_canvas and has_sel and (self.translate_dirty_full or self.translate.visible())) area = sel;
         // Reuse the canvas while an object shrinks or grows. Repacking a
         // large stroke at every grid boundary introduces periodic stalls.
         if (self.damage != null and sel.equals(self.canvas_area) and !area.is_empty()) {
@@ -3250,6 +3454,7 @@ pub const OverlaySession = struct {
             self.canvas_area = sel;
             self.canvas_bounds = .{};
             self.dirty_canvas = false;
+            self.translate_dirty_full = false;
         }
         if (self.dirty_canvas and has_sel) {
             if (upload) |fn_up| {
@@ -3284,14 +3489,14 @@ pub const OverlaySession = struct {
                         surf.background = bg_ptr;
                     }
                     const layer = layer_get(self.platform.context, disp_idx, .canvas);
-                    const reuse = area.equals(self.canvas_bounds) and sel.equals(self.canvas_area);
+                    const reuse = area.equals(self.canvas_bounds) and sel.equals(self.canvas_area) and !self.translate_dirty_full;
                     const repaint = if (reuse) self.damage orelse Damage{ .outer = area } else Damage{ .outer = area };
                     var patches: Damage.Patches = undefined;
                     const changed = repaint.patches(area, &self.annotations, &patches);
                     for (changed) |clip| {
                         if (clip.is_empty()) continue;
                         surf.clip = clip;
-                        self.annotations.render_all(live_ptr, &surf, bg_ptr, s, self.platform);
+                        self.annotations.render_scene(live_ptr, &surf, bg_ptr, s, self.platform, if (self.translate.visible()) &self.translate else null);
                         if (self.picked_anno) |p_idx| {
                             if (p_idx < self.annotations.items.items.len) {
                                 const picked = &self.annotations.items.items[p_idx];
@@ -3339,6 +3544,7 @@ pub const OverlaySession = struct {
                     }
                     self.canvas_bounds = area;
                     self.canvas_area = sel;
+                    self.translate_dirty_full = false;
                     set_box(self.platform.context, layer, area, 255, true);
                 }
             }
@@ -3361,6 +3567,8 @@ pub const OverlaySession = struct {
                             if (self.bar_grab != null) self.hover.button() else .none,
                             self.actions(),
                             pal,
+                            self.cfg,
+                            self.platform,
                         );
                         fn_up(self.platform.context, layer_get(self.platform.context, disp_idx, .toolbar), .{ .left = 0, .top = 0, .right = bw, .bottom = bh }, self.toolbar_buf.ptr, bw, bh, bw);
                     }
@@ -3542,6 +3750,7 @@ pub const OverlaySession = struct {
         self.dirty_magnifier = false;
         self.dirty_badge = false;
         if (self.ocr.open) self.follow_ocr();
+        if (self.phase == .editing) self.follow_translate();
     }
 
     // Snapshot annotation before a drag/endpoint edit so the whole drag is 1 undo op.

@@ -25,6 +25,26 @@ typedef void (*snip_ocr_callback_t)(const char *text_utf8,
                                     bool ok,
                                     void *user_data);
 
+/* One OCR text line box relative to the supplied crop. */
+typedef struct {
+    snip_rect_t rect;
+    const char *text_utf8;
+    size_t text_len;
+} snip_ocr_line_t;
+
+typedef void (*snip_ocr_lines_callback_t)(const snip_ocr_line_t *lines,
+                                          size_t count,
+                                          bool ok,
+                                          void *user_data);
+
+/* Reply body or error text is borrowed for the duration of the callback. */
+typedef void (*snip_translate_callback_t)(bool ok,
+                                          const char *response_utf8,
+                                          size_t response_len,
+                                          const char *error_utf8,
+                                          size_t error_len,
+                                          void *user_data);
+
 typedef enum {
     SNIP_EXIT_ESC,
     SNIP_EXIT_RIGHT,
@@ -214,6 +234,38 @@ typedef struct {
     void (*pin_clipboard)(void *context, bool notify_failure);
     void (*pin_close_all)(void *context);
     void (*quick_save)(bool window_only);
+    /* OCR returning per-line boxes for translation. */
+    bool (*ocr_recognize_lines_async)(void *context,
+                                      const uint32_t *pixels_bgra,
+                                      int32_t width,
+                                      int32_t height,
+                                      int32_t stride_pixels,
+                                      snip_ocr_lines_callback_t callback,
+                                      void *user_data);
+    /* POST a JSON body to a user-configured OpenAI-compatible endpoint. */
+    bool (*translate_request)(void *context,
+                              const char *url_utf8,
+                              size_t url_len,
+                              const char *body_utf8,
+                              size_t body_len,
+                              const char *api_key_utf8,
+                              size_t api_key_len,
+                              snip_translate_callback_t callback,
+                              void *user_data);
+    /* Show a short transient message (toast) on the active display. */
+    void (*notify)(void *context, const char *text_utf8, size_t text_len);
+    /* Open the translation settings page directly. */
+    void (*translate_settings)(void *context);
+    /* Encode a BGRA crop as base64 JPEG for a multimodal chat request.
+       Returned memory is released with translate_image_free. */
+    char *(*translate_image_base64)(void *context,
+                                    const uint32_t *pixels_bgra,
+                                    int32_t width,
+                                    int32_t height,
+                                    int32_t stride_pixels,
+                                    int32_t max_side,
+                                    size_t *out_len);
+    void (*translate_image_free)(void *context, char *data);
 } snip_platform_t;
 
 #ifdef __cplusplus

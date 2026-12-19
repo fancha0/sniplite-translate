@@ -282,11 +282,10 @@ done:
     return result;
 }
 
-static NSData *recognize(NSURL *dir, NSData *request, int w, int h, BOOL table) {
+static NSData *recognize_raw(NSURL *dir, NSData *request) {
     if (!start_worker(dir)) return nil;
     NSData *line = exchange(request);
-    NSData *text = line ? format_rows(line, w, h, table) : nil;
-    if (!text) {
+    if (!line) {
         if (worker.running) [worker terminate];
         stop_worker();
         return nil;
@@ -295,6 +294,17 @@ static NSData *recognize(NSURL *dir, NSData *request, int w, int h, BOOL table) 
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC), worker_queue(), ^{
         if (token == generation) stop_worker();
     });
+    return line;
+}
+
+static NSData *recognize(NSURL *dir, NSData *request, int w, int h, BOOL table) {
+    NSData *line = recognize_raw(dir, request);
+    NSData *text = line ? format_rows(line, w, h, table) : nil;
+    if (!text) {
+        if (worker.running) [worker terminate];
+        stop_worker();
+        return nil;
+    }
     return text;
 }
 
@@ -331,6 +341,30 @@ bool macos_ocr_request(const uint32_t *px, int w, int h, int stride, void (^comp
                     macos_preferences_refresh();
                 }
                 complete(text);
+            });
+        }
+    });
+    return true;
+}
+
+/* Raw worker rows: [left, top, right, bottom, text] relative to the crop. */
+bool macos_ocr_request_raw(const uint32_t *px, int w, int h, int stride, void (^complete)(NSData *)) {
+    if (removing || installing || failed) return false;
+    NSData *request = frame(px, w, h, stride);
+    if (!request) return false;
+    NSURL *dir = module_directory();
+    ++pending_ocr;
+    dispatch_async(worker_queue(), ^{
+        @autoreleasepool {
+            NSData *rows = recognize_raw(dir, request);
+            BOOL broken = !rows && !available(dir, YES);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                --pending_ocr;
+                if (broken && !removing && !installing) {
+                    failed = YES;
+                    macos_preferences_refresh();
+                }
+                complete(rows);
             });
         }
     });

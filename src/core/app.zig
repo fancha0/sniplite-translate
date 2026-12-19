@@ -20,6 +20,7 @@ pub const CoreState = struct {
     baseline: config.Config = undefined,
     active_stitcher: ?stitcher.Stitcher = null,
     active_gif: ?gif_enc.GifEncoder = null,
+    prompt_buf: [320]u8 = @splat(0),
 
     // A completed capture only touches the INI if a persistent tool changed.
     pub fn store(self: *CoreState) void {
@@ -136,6 +137,11 @@ fn run(state: *CoreState, action: actions.Action, from_hotkey: bool) void {
         .copy_selection => _ = state.session.begin(.copy),
         .record_screen => _ = state.session.begin(.record),
         .record_gif => _ = state.session.begin(.gif),
+        .translate => {
+            if (!state.cfg.translate_ready()) {
+                if (state.platform.translate_settings) |show| show(state.platform.context);
+            } else _ = state.session.begin(.translate);
+        },
         .toggle_pins => state.session.toggle_pins(),
         .open_settings => {
             if (state.platform.settings_show) |show_fn| show_fn(state.platform.context);

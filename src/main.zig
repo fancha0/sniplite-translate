@@ -93,7 +93,15 @@ pub export fn snip_core_init(platform: ?*const types.Platform) callconv(.c) bool
     app.load_settings(state, false);
     state.session = overlay.OverlaySession.init(std.heap.c_allocator, &state.platform, &state.cfg);
     state.prefs.temporary = &state.session.temporary;
+    state.session.store_cb = session_store_preference;
+    state.session.store_ctx = state;
     return true;
+}
+
+fn session_store_preference(ctx: ?*anyopaque) callconv(.c) void {
+    const state: *app.CoreState = @ptrCast(@alignCast(ctx orelse return));
+    state.store();
+    state.session.stream.push(.{ .kind = .preference });
 }
 
 // A new location starts with the current settings. The host uses exclusive
@@ -574,6 +582,98 @@ pub export fn snip_core_prefs_field_text() callconv(.c) [*:0]const u8 {
     };
 }
 
+pub export fn snip_core_prefs_field_count() callconv(.c) u32 {
+    const state = &(core_state orelse return 0);
+    return state.prefs.native_field_count();
+}
+
+pub export fn snip_core_prefs_field_action_at(index: u32) callconv(.c) u32 {
+    const state = &(core_state orelse return 0);
+    return @backingInt(state.prefs.native_field_action_at(index));
+}
+
+pub export fn snip_core_prefs_field_rect_at(index: u32) callconv(.c) types.Rect {
+    const state = &(core_state orelse return .{});
+    return state.prefs.native_field_rect_at(index);
+}
+
+pub export fn snip_core_prefs_field_text_at(index: u32) callconv(.c) [*:0]const u8 {
+    const state = &(core_state orelse return "");
+    return switch (state.prefs.native_field_action_at(index)) {
+        .apply_translate_url => @ptrCast(&state.cfg.translate_base_url),
+        .apply_translate_model => @ptrCast(&state.cfg.translate_model),
+        .apply_translate_custom => @ptrCast(&state.cfg.translate_custom_target),
+        .apply_translate_deepl_url => @ptrCast(&state.cfg.translate_deepl_url),
+        else => "",
+    };
+}
+
+pub export fn snip_core_set_translate_text(field: u32, text: [*:0]const u8) callconv(.c) bool {
+    const state = &(core_state orelse return false);
+    const value = std.mem.span(text);
+    const previous = state.cfg;
+    switch (field) {
+        @intFromEnum(prefs_ui.HostAction.apply_translate_url) => if (!config.Config.set_small(&state.cfg.translate_base_url, value)) return false,
+        @intFromEnum(prefs_ui.HostAction.apply_translate_model) => if (!config.Config.set_small(&state.cfg.translate_model, value)) return false,
+        @intFromEnum(prefs_ui.HostAction.apply_translate_custom) => if (!config.Config.set_small(&state.cfg.translate_custom_target, value)) return false,
+        @intFromEnum(prefs_ui.HostAction.apply_translate_deepl_url) => if (!config.Config.set_small(&state.cfg.translate_deepl_url, value)) return false,
+        else => return false,
+    }
+    if (!app.save_config_file(state)) {
+        state.cfg = previous;
+        return false;
+    }
+    state.baseline = state.cfg;
+    state.session.stream.push(.{ .kind = .preference });
+    return true;
+}
+
+pub export fn snip_core_set_translate_key_state(has_key: bool) callconv(.c) void {
+    const state = &(core_state orelse return);
+    if (state.prefs.translate_has_key == has_key) return;
+    state.prefs.translate_has_key = has_key;
+    state.session.stream.push(.{ .kind = .preference });
+}
+
+pub export fn snip_core_translate_base_url() callconv(.c) [*:0]const u8 {
+    const state = &(core_state orelse return "");
+    if (state.cfg.translate_is_deepl()) {
+        if (state.cfg.translate_deepl_url[0] == 0) return config.TRANSLATE_DEEPL_DEFAULT_URL;
+        return @ptrCast(&state.cfg.translate_deepl_url);
+    }
+    return @ptrCast(&state.cfg.translate_base_url);
+}
+
+pub export fn snip_core_translate_model() callconv(.c) [*:0]const u8 {
+    const state = &(core_state orelse return "");
+    return @ptrCast(&state.cfg.translate_model);
+}
+
+pub export fn snip_core_translate_provider() callconv(.c) u32 {
+    const state = &(core_state orelse return 0);
+    return @intCast(state.cfg.translate_provider_index());
+}
+
+pub export fn snip_core_translate_deepl_target() callconv(.c) [*:0]const u8 {
+    const state = &(core_state orelse return "EN-US");
+    var tmp: [64]u8 = undefined;
+    const code = state.cfg.translate_deepl_target_code(&tmp);
+    const n = @min(code.len, state.prompt_buf.len - 1);
+    @memcpy(state.prompt_buf[0..n], code[0..n]);
+    state.prompt_buf[n] = 0;
+    return @ptrCast(&state.prompt_buf);
+}
+
+pub export fn snip_core_translate_target_prompt() callconv(.c) [*:0]const u8 {
+    const state = &(core_state orelse return "Simplified Chinese");
+    var tmp: [192]u8 = undefined;
+    const prompt = state.cfg.translate_target_prompt(&tmp);
+    const n = @min(prompt.len, state.prompt_buf.len - 1);
+    @memcpy(state.prompt_buf[0..n], prompt[0..n]);
+    state.prompt_buf[n] = 0;
+    return @ptrCast(&state.prompt_buf);
+}
+
 pub export fn snip_core_last_dir() callconv(.c) [*:0]const u8 {
     const state = &(core_state orelse return "");
     return @ptrCast(&state.cfg.last_dir);
@@ -664,6 +764,7 @@ pub export fn snip_core_hotkey(slot: u32) callconv(.c) config.Hotkey {
     const state = &(core_state orelse return .{});
     if (slot >= config.HOTKEY_COUNT or state.prefs.recording_hk_slot >= 0 or state.session.is_active()) return .{};
     if ((slot == 7 or slot == 8) and !state.session.has_ocr()) return .{};
+    if (slot == @backingInt(config.HotkeySlot.translate) and !state.session.translate_available()) return .{};
     return config.Hotkey.parse(state.session.hotkey(slot)) orelse .{};
 }
 
@@ -941,6 +1042,11 @@ pub export fn snip_core_ocr_state(status: c_int) callconv(.c) void {
 pub export fn snip_core_prefs_set_page(page_index: u32) callconv(.c) void {
     const state = &(core_state orelse return);
     state.prefs.set_page(page_index);
+}
+
+pub export fn snip_core_prefs_active_page() callconv(.c) u32 {
+    const state = &(core_state orelse return 0);
+    return state.prefs.active_page;
 }
 
 // Render the shared Preferences canvas; returns true while a 320ms ink ripple is animating.

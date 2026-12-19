@@ -104,7 +104,7 @@ pub fn build(b: *std.Build) void {
             link.addFileInput(b.path(b.fmt("include/{s}.h", .{name})));
         link.addFileInput(b.path("src/platform/macos/macos_platform.h"));
         link.addArg("-lz");
-        for ([_][]const u8{ "main", "config", "update", "permissions", "capture", "compositor", "text", "image", "io", "ocr", "record" }) |name|
+        for ([_][]const u8{ "main", "config", "update", "permissions", "capture", "compositor", "text", "image", "io", "ocr", "record", "translate" }) |name|
             link.addFileArg(b.path(b.fmt("src/platform/macos/macos_{s}.m", .{name})));
         link.addArtifactArg2(core_lib, .{});
         for ([_][]const u8{

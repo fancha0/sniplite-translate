@@ -158,6 +158,38 @@ int macos_ocr_refresh(void);
 bool macos_ocr_active(void);
 void macos_ocr_change(BOOL install);
 bool macos_ocr_request(const uint32_t *px, int w, int h, int stride, void (^complete)(NSData *));
+bool macos_ocr_request_raw(const uint32_t *px, int w, int h, int stride, void (^complete)(NSData *));
+bool macos_ocr_recognize_lines_async(void *ctx,
+                                     const uint32_t *px,
+                                     int32_t w,
+                                     int32_t h,
+                                     int32_t stride,
+                                     snip_ocr_lines_callback_t callback,
+                                     void *user_data);
+
+/* Translation: Keychain-stored API key and OpenAI-compatible HTTP requests. */
+bool macos_translate_has_key(void);
+bool macos_translate_save_key(const char *text_utf8, size_t len);
+bool macos_translate_request(void *ctx,
+                             const char *url_utf8,
+                             size_t url_len,
+                             const char *body_utf8,
+                             size_t body_len,
+                             const char *api_key_utf8,
+                             size_t api_key_len,
+                             snip_translate_callback_t callback,
+                             void *user_data);
+void macos_translate_test(void);
+void macos_translate_settings(void *ctx);
+char *macos_translate_image_base64(void *ctx,
+                                   const uint32_t *px,
+                                   int32_t w,
+                                   int32_t h,
+                                   int32_t stride,
+                                   int32_t max_side,
+                                   size_t *out_len);
+void macos_translate_image_free(void *ctx, char *data);
+void macos_notify_utf8(void *ctx, const char *text_utf8, size_t len);
 
 /* Clipboard, ImageIO codec, Pin panels, OCR results, and AppKit prefs (macos_io.m). */
 bool macos_clipboard_write_image(void *ctx, const uint32_t *px, int32_t w, int32_t h, int32_t stride);

@@ -20,9 +20,10 @@ pub const Action = enum(c_int) {
     save_screen = 13,
     save_window = 14,
     close_pins = 15,
+    translate = 16,
 };
 
-pub const HOTKEY_COUNT = 11;
+pub const HOTKEY_COUNT = 12;
 pub const TemporaryKeys = [HOTKEY_COUNT][32]u8;
 
 pub const HotkeySlot = enum(usize) {
@@ -37,6 +38,7 @@ pub const HotkeySlot = enum(usize) {
     ocr_copy = 8,
     long_shot = 9,
     save_window = 10,
+    translate = 11,
 };
 
 pub const DEFAULT_HOTKEYS: [HOTKEY_COUNT][]const u8 = .{
@@ -49,6 +51,7 @@ pub const DEFAULT_HOTKEYS: [HOTKEY_COUNT][]const u8 = .{
     "None",
     "F4",
     "Shift+F4",
+    "None",
     "None",
     "None",
 };
@@ -274,5 +277,6 @@ pub fn command(slot: HotkeySlot) Action {
         .ocr_copy => .ocr_copy,
         .long_shot => .long_capture,
         .save_window => .save_window,
+        .translate => .translate,
     };
 }

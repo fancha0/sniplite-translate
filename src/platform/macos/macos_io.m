@@ -1113,6 +1113,93 @@ bool macos_ocr_recognize_async(void *ctx,
     return queued;
 }
 
+void macos_notify_utf8(void *ctx, const char *text_utf8, size_t len) {
+    (void)ctx;
+    NSString *message = text_utf8 && len ? [[NSString alloc] initWithBytes:text_utf8 length:len encoding:NSUTF8StringEncoding] : nil;
+    if (!message.length) return;
+    if ([NSThread isMainThread]) {
+        macos_notice(message);
+    } else {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            macos_notice(message);
+        });
+    }
+}
+
+void macos_translate_settings(void *ctx) {
+    if (ctx) macos_settings_show_page((macos_context_t *)ctx, 10);
+}
+
+/* Deliver per-line OCR boxes relative to the crop for in-place translation. */
+bool macos_ocr_recognize_lines_async(void *ctx,
+                                     const uint32_t *px,
+                                     int32_t w,
+                                     int32_t h,
+                                     int32_t stride,
+                                     snip_ocr_lines_callback_t callback,
+                                     void *user_data) {
+    if (!callback) return false;
+    NSString *hint = ocr_hint(macos_ocr_refresh());
+    if (hint) {
+        if (ctx) macos_notice(hint);
+        return false;
+    }
+    return macos_ocr_request_raw(px, w, h, stride, ^(NSData *rows_data) {
+        if (!rows_data) {
+            callback(NULL, 0, false, user_data);
+            return;
+        }
+        NSArray *rows = rows_data.length
+            ? [NSJSONSerialization JSONObjectWithData:rows_data options:0 error:NULL]
+            : @[];
+        if (![rows isKindOfClass:NSArray.class] || rows.count > 4000) {
+            callback(NULL, 0, false, user_data);
+            return;
+        }
+        size_t count = rows.count;
+        snip_ocr_line_t *lines = count ? calloc(count, sizeof(snip_ocr_line_t)) : NULL;
+        if (count && !lines) {
+            callback(NULL, 0, false, user_data);
+            return;
+        }
+        size_t kept = 0;
+        bool valid = true;
+        for (size_t i = 0; i < count; ++i) {
+            NSArray *row = rows[i];
+            if (![row isKindOfClass:NSArray.class] || row.count != 5 ||
+                ![row[4] isKindOfClass:NSString.class]) {
+                valid = false;
+                break;
+            }
+            for (int j = 0; j < 4; ++j) {
+                if (![row[j] isKindOfClass:NSNumber.class]) {
+                    valid = false;
+                    break;
+                }
+            }
+            if (!valid) break;
+            snip_rect_t r = { [row[0] intValue], [row[1] intValue], [row[2] intValue], [row[3] intValue] };
+            if (r.left < 0 || r.top < 0 || r.right > w || r.bottom > h ||
+                r.left >= r.right || r.top >= r.bottom) {
+                valid = false;
+                break;
+            }
+            const char *text = [row[4] UTF8String];
+            size_t len = [row[4] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+            if (!text || !len) {
+                valid = false;
+                break;
+            }
+            lines[kept].rect = r;
+            lines[kept].text_utf8 = text;
+            lines[kept].text_len = len;
+            kept++;
+        }
+        callback(valid && kept ? lines : NULL, valid ? kept : 0, valid, user_data);
+        free(lines);
+    });
+}
+
 /* A selection panel and a standalone scroll result have independent lifetimes. */
 @interface SnipOcrPanel : NSPanel {
     NSInteger _mode;
@@ -1879,10 +1966,13 @@ static double prefs_now_ms(void) {
 /* Native AppKit host view rendering the shared Zig Preferences canvas + 320ms ink ripple. */
 @interface SnipPrefsCanvasView : NSView <NSWindowDelegate, NSTextFieldDelegate>
 @property (nonatomic, strong) NSTextField *field;
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSTextField *> *extraFields;
 @property (nonatomic, assign) macos_context_t *macContext;
 @property (nonatomic, strong) NSTimer *rippleTimer;
 @property (nonatomic, strong) NSView *permissionPane;
 @property (nonatomic, assign) uint32_t language;
+@property (nonatomic, assign) BOOL translateKeyChecked;
+@property (nonatomic, assign) uint32_t translateKeyProvider;
 @property (nonatomic, strong) CALayer *pulseLayer;
 @property (nonatomic, assign) uint32_t *pixelBuf;
 @property (nonatomic, assign) int32_t bufW;
@@ -1898,6 +1988,79 @@ static double prefs_now_ms(void) {
 
 - (void)resetField {
     self.field.stringValue = [NSString stringWithUTF8String:snip_core_prefs_field_text()];
+}
+
+static const char *prefs_extra_text(uint32_t action) {
+    uint32_t count = snip_core_prefs_field_count();
+    for (uint32_t i = 0; i < count; ++i)
+        if (snip_core_prefs_field_action_at(i) == action) return snip_core_prefs_field_text_at(i);
+    return "";
+}
+
+- (NSTextField *)extraFieldForAction:(uint32_t)action {
+    if (!self.extraFields) self.extraFields = [NSMutableDictionary dictionary];
+    NSNumber *key = @(action);
+    NSTextField *f = self.extraFields[key];
+    if (f) return f;
+    if (action == SNIP_FIELD_TRANSLATE_KEY) {
+        NSSecureTextField *secure = [NSSecureTextField new];
+        secure.placeholderString = @"sk-...";
+        f = secure;
+    } else {
+        f = [NSTextField new];
+    }
+    f.bordered = NO;
+    f.drawsBackground = NO;
+    f.usesSingleLineMode = YES;
+    f.lineBreakMode = NSLineBreakByClipping;
+    f.delegate = self;
+    f.tag = action;
+    const char *text = prefs_extra_text(action);
+    f.stringValue = action == SNIP_FIELD_TRANSLATE_KEY ? @"" : [NSString stringWithUTF8String:text ?: ""];
+    self.extraFields[key] = f;
+    [self addSubview:f];
+    return f;
+}
+
+- (void)resetExtraField:(NSTextField *)f {
+    if (!f) return;
+    if ((uint32_t)f.tag == SNIP_FIELD_TRANSLATE_KEY) {
+        f.stringValue = @"";
+        return;
+    }
+    const char *text = prefs_extra_text((uint32_t)f.tag);
+    f.stringValue = [NSString stringWithUTF8String:text ?: ""];
+}
+
+- (void)applyExtraField:(NSTextField *)f {
+    if (!f) return;
+    uint32_t action = (uint32_t)f.tag;
+    NSString *text = f.stringValue;
+    const char *utf8 = text.UTF8String;
+    size_t bytes = [text lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    if (!utf8 || strlen(utf8) != bytes) {
+        NSBeep();
+        return;
+    }
+    if (action == SNIP_FIELD_TRANSLATE_KEY) {
+        if (!macos_translate_save_key(utf8, bytes)) {
+            macos_notice(macos_label("Could not save the API key."));
+            return;
+        }
+        f.stringValue = @"";
+        [self renderFrame];
+        return;
+    }
+    if (action != SNIP_FIELD_TRANSLATE_URL && action != SNIP_FIELD_TRANSLATE_MODEL &&
+        action != SNIP_FIELD_TRANSLATE_CUSTOM && action != SNIP_FIELD_TRANSLATE_DEEPL_URL) return;
+    NSString *clean = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!snip_core_set_translate_text(action, clean.UTF8String)) {
+        NSBeep();
+        return;
+    }
+    [self resetExtraField:f];
+    macos_apply_preferences();
+    [self renderFrame];
 }
 
 - (void)setDirectory:(NSString *)path recording:(BOOL)recording {
@@ -1944,11 +2107,18 @@ static double prefs_now_ms(void) {
 }
 
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)command {
-    (void)control;
     if (textView.hasMarkedText || (command != @selector(cancelOperation:) && command != @selector(insertNewline:))) return NO;
     if (![self.window makeFirstResponder:self]) return NO;
-    if (command == @selector(cancelOperation:)) [self resetField];
-    else [self applyField];
+    BOOL single = control == self.field;
+    NSTextField *extra = self.extraFields[@((uint32_t)control.tag)];
+    BOOL other = !single && control == extra;
+    if (command == @selector(cancelOperation:)) {
+        if (single) [self resetField];
+        else if (other) [self resetExtraField:extra];
+    } else {
+        if (single) [self applyField];
+        else if (other) [self applyExtraField:extra];
+    }
     return YES;
 }
 
@@ -1979,6 +2149,12 @@ static double prefs_now_ms(void) {
     int32_t pw = (int32_t)llround(self.bounds.size.width * scale);
     int32_t ph = (int32_t)llround(self.bounds.size.height * scale);
     if (pw <= 0 || ph <= 0) return;
+    if (snip_core_prefs_active_page() == 10 &&
+        (!self.translateKeyChecked || self.translateKeyProvider != snip_core_translate_provider())) {
+        self.translateKeyChecked = YES;
+        self.translateKeyProvider = snip_core_translate_provider();
+        snip_core_set_translate_key_state(macos_translate_has_key());
+    }
 
     if (pw != self.bufW || ph != self.bufH || self.pixelBuf == NULL) {
         pulse = NO;
@@ -2029,6 +2205,7 @@ static double prefs_now_ms(void) {
     }
 
     [self positionField:scale];
+    [self positionExtraFields:scale];
 
     snip_rect_t slot = snip_core_prefs_permission_rect();
     if (slot.right > slot.left && slot.bottom > slot.top) {
@@ -2087,6 +2264,35 @@ static double prefs_now_ms(void) {
     if (!self.field.hidden)
         self.field.frame = NSMakeRect(r.left / scale + 6, (r.top + r.bottom) / (2 * scale) - 9,
                                       (r.right - r.left) / scale - 12, 18);
+}
+
+- (void)positionExtraFields:(CGFloat)scale {
+    uint32_t count = snip_core_prefs_field_count();
+    NSMutableSet<NSNumber *> *active = [NSMutableSet set];
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t action = snip_core_prefs_field_action_at(i);
+        if (!action) continue;
+        NSNumber *key = @(action);
+        [active addObject:key];
+        NSTextField *f = [self extraFieldForAction:action];
+        if (f.currentEditor == nil && action != SNIP_FIELD_TRANSLATE_KEY) {
+            const char *text = prefs_extra_text(action);
+            NSString *model = [NSString stringWithUTF8String:text ?: ""];
+            if (![f.stringValue isEqualToString:model]) f.stringValue = model;
+        }
+        snip_rect_t r = snip_core_prefs_field_rect_at(i);
+        f.hidden = r.right <= r.left;
+        if (!f.hidden)
+            f.frame = NSMakeRect(r.left / scale + 6, (r.top + r.bottom) / (2 * scale) - 9,
+                                 (r.right - r.left) / scale - 12, 18);
+    }
+    for (NSNumber *key in self.extraFields.allKeys) {
+        if ([active containsObject:key]) continue;
+        NSTextField *f = self.extraFields[key];
+        if (f.currentEditor) [self.window makeFirstResponder:self];
+        [f removeFromSuperview];
+        [self.extraFields removeObjectForKey:key];
+    }
 }
 
 - (void)onRippleTick:(NSTimer *)t {
@@ -2150,6 +2356,17 @@ static double prefs_now_ms(void) {
             break;
         case 17:
             [self resetField];
+            for (NSTextField *f in self.extraFields.allValues) [self resetExtraField:f];
+            break;
+        case 18:
+            macos_translate_test();
+            break;
+        case SNIP_FIELD_TRANSLATE_URL:
+        case SNIP_FIELD_TRANSLATE_MODEL:
+        case SNIP_FIELD_TRANSLATE_KEY:
+        case SNIP_FIELD_TRANSLATE_CUSTOM:
+        case SNIP_FIELD_TRANSLATE_DEEPL_URL:
+            [self applyExtraField:self.extraFields[@(act)]];
             break;
         case 14:
         case 15:
@@ -2172,10 +2389,10 @@ static double prefs_now_ms(void) {
     }
     uint32_t act = snip_core_prefs_mouse(kind, px, py, wheel, prefs_now_ms());
     if (kind == SNIP_POINTER_DOWN) macos_apply_preferences();
-    [self renderFrame];
     if (act != 0) {
         [self handleHostAction:act];
     }
+    [self renderFrame];
 }
 
 - (void)mouseExited:(NSEvent *)event {
@@ -2206,7 +2423,8 @@ static double prefs_now_ms(void) {
 }
 
 - (BOOL)performKeyEquivalent:(NSEvent *)event {
-    NSTextView *editor = (NSTextView *)self.field.currentEditor;
+    NSTextView *editor = [self.window.firstResponder isKindOfClass:NSTextView.class]
+        ? (NSTextView *)self.window.firstResponder : nil;
     if (editor.hasMarkedText) return [super performKeyEquivalent:event];
     if (editor && (event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask) == NSEventModifierFlagCommand) {
         switch (event.keyCode) {
@@ -2280,6 +2498,8 @@ static double prefs_now_ms(void) {
     self.permissionPane = nil;
     [self.field removeFromSuperview];
     self.field = nil;
+    for (NSTextField *f in self.extraFields.allValues) [f removeFromSuperview];
+    self.extraFields = nil;
     snip_core_prefs_blur();
     macos_apply_preferences();
     free(self.pixelBuf);

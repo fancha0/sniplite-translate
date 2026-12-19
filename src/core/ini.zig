@@ -20,6 +20,9 @@ const formats = config.RecFormat.names;
 const quality = [_]Text{ "auto", "small", "high", "custom" };
 const audio = [_]Text{ "off", "system", "mic", "both" };
 const patterns = [_]Text{ "solid", "dashed", "dotted" };
+const translate_targets = [_]Text{ "auto", "zh-CN", "zh-TW", "en", "ja", "ko", "fr", "de", "es", "custom" };
+const translate_providers = [_]Text{ "openai", "deepl" };
+const vision_sizes = [_]Text{ "768", "1024", "1280", "1600" };
 const shapes = [_]Text{ "rectangle", "ellipse", "star" };
 const shape_ids = [_]u8{ 1, 2, 12 };
 const filenames = [_]Text{
@@ -31,7 +34,7 @@ const filenames = [_]Text{
 const hotkeys = [config.HOTKEY_COUNT]Text{
     "hotkey",        "copy_hotkey",   "quick_hotkey", "pin_hotkey",      "toggle_hotkey",
     "pick_hotkey",   "record_hotkey", "ocr_hotkey",   "ocr_copy_hotkey", "long_hotkey",
-    "window_hotkey",
+    "window_hotkey", "translate_hotkey",
 };
 
 const Key = enum(u8) {
@@ -76,6 +79,15 @@ const Key = enum(u8) {
     picker_live,
     ocr_enabled,
     ocr_preserve_table,
+    translate_enabled,
+    translate_provider,
+    translate_multimodal,
+    translate_vision_size,
+    translate_base_url,
+    translate_model,
+    translate_target,
+    translate_custom_target,
+    translate_deepl_url,
     hotkey_priority,
     block_fullscreen,
     tool_shape,
@@ -99,6 +111,8 @@ const flags = [_]struct { Key, Text }{
     .{ .rec_cursor, "rec_cursor" },                 .{ .rec_click_fx, "rec_click_fx" },                .{ .color_hex, "picker_hex_default" },
     .{ .picker_live, "picker_live" },               .{ .ocr_enabled, "ocr_enabled" },                  .{ .hotkey_priority, "hotkey_priority" },
     .{ .ocr_preserve_table, "ocr_preserve_table" }, .{ .block_fullscreen, "yield_hotkey_fullscreen" },
+    .{ .translate_enabled, "translate_enabled" },
+    .{ .translate_multimodal, "translate_multimodal" },
 };
 const hk = std.meta.fieldNames(Key).len;
 const bind = hk + hotkeys.len;
@@ -223,6 +237,16 @@ fn apply(cfg: *Config, id: u8, value: Text, preview: bool) void {
         _ = Config.set_text(if (key == .last_dir) &cfg.last_dir else &cfg.block_apps, value);
         return;
     }
+    if (key == .translate_base_url or key == .translate_model or key == .translate_custom_target or key == .translate_deepl_url) {
+        const buf: []u8 = switch (key) {
+            .translate_base_url => &cfg.translate_base_url,
+            .translate_model => &cfg.translate_model,
+            .translate_deepl_url => &cfg.translate_deepl_url,
+            else => &cfg.translate_custom_target,
+        };
+        _ = Config.set_small(buf, value);
+        return;
+    }
     if (key == .save_dir or key == .rec_dir) {
         if (cfg.set_dir(key == .rec_dir, value) and key == .rec_dir and !preview)
             cfg.rec_follow_save_dir = value.len == 0;
@@ -254,6 +278,9 @@ fn apply(cfg: *Config, id: u8, value: Text, preview: bool) void {
             }
         },
         .detect => cfg.detect_mode = @fromBackingInt(choice(value, &detects, preview) orelse return),
+        .translate_provider => cfg.translate_provider = choice(value, &translate_providers, preview) orelse return,
+        .translate_target => cfg.translate_target = choice(value, &translate_targets, preview) orelse return,
+        .translate_vision_size => cfg.translate_vision_size = choice(value, &vision_sizes, preview) orelse return,
         .capture => cfg.capture_gdi = if (preview) boolean(value, true) else eq(value, "gdi"),
         .image_format => cfg.default_format = if (eq(value, "jpg") or eq(value, "jpeg") or eq(value, "1")) .jpeg else .png,
         .rec_format => {
@@ -345,6 +372,13 @@ fn render(cfg: *const Config, id: usize, buf: *[32]u8) ?Text {
         .save_dir => cfg.save_dir[0..cfg.save_dir_len],
         .last_dir => std.mem.sliceTo(&cfg.last_dir, 0),
         .block_apps => std.mem.sliceTo(&cfg.block_apps, 0),
+        .translate_base_url => std.mem.sliceTo(&cfg.translate_base_url, 0),
+        .translate_model => std.mem.sliceTo(&cfg.translate_model, 0),
+        .translate_custom_target => std.mem.sliceTo(&cfg.translate_custom_target, 0),
+        .translate_deepl_url => cfg.translate_deepl_base(),
+        .translate_provider => translate_providers[cfg.translate_provider_index()],
+        .translate_target => translate_targets[cfg.translate_target_index()],
+        .translate_vision_size => vision_sizes[cfg.translate_vision_index()],
         .rec_dir => if (cfg.rec_follow_save_dir) "" else cfg.rec_dir[0..cfg.rec_dir_len],
         .rec_previous => if (cfg.rec_follow_save_dir) cfg.rec_dir[0..cfg.rec_dir_len] else null,
         .file_name => filenames[@intCast(cfg.file_name_rule)],

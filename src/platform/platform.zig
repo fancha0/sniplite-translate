@@ -319,6 +319,28 @@ pub const OcrCallback = *const fn (
     user_data: ?*anyopaque,
 ) callconv(.c) void;
 
+pub const OcrLine = extern struct {
+    rect: Rect = .{},
+    text_utf8: [*]const u8 = "",
+    text_len: usize = 0,
+};
+
+pub const OcrLinesCallback = *const fn (
+    lines: ?[*]const OcrLine,
+    count: usize,
+    ok: bool,
+    user_data: ?*anyopaque,
+) callconv(.c) void;
+
+pub const TranslateCallback = *const fn (
+    ok: bool,
+    response_utf8: [*]const u8,
+    response_len: usize,
+    error_utf8: [*]const u8,
+    error_len: usize,
+    user_data: ?*anyopaque,
+) callconv(.c) void;
+
 pub const ExitSource = enum(c_int) { esc, right, close };
 
 // Virtual table matching snip_platform_t in snip_platform.h.
@@ -465,6 +487,39 @@ pub const Platform = extern struct {
     pin_clipboard: ?*const fn (ctx: ?*anyopaque, notify_failure: bool) callconv(.c) void = null,
     pin_close_all: ?*const fn (ctx: ?*anyopaque) callconv(.c) void = null,
     quick_save: ?*const fn (window_only: bool) callconv(.c) void = null,
+
+    ocr_recognize_lines_async: ?*const fn (
+        ctx: ?*anyopaque,
+        pixels_bgra: [*]const u32,
+        width: i32,
+        height: i32,
+        stride_pixels: i32,
+        callback: OcrLinesCallback,
+        user_data: ?*anyopaque,
+    ) callconv(.c) bool = null,
+    translate_request: ?*const fn (
+        ctx: ?*anyopaque,
+        url_utf8: [*]const u8,
+        url_len: usize,
+        body_utf8: [*]const u8,
+        body_len: usize,
+        api_key_utf8: [*]const u8,
+        api_key_len: usize,
+        callback: TranslateCallback,
+        user_data: ?*anyopaque,
+    ) callconv(.c) bool = null,
+    notify: ?*const fn (ctx: ?*anyopaque, text_utf8: [*]const u8, text_len: usize) callconv(.c) void = null,
+    translate_settings: ?*const fn (ctx: ?*anyopaque) callconv(.c) void = null,
+    translate_image_base64: ?*const fn (
+        ctx: ?*anyopaque,
+        pixels_bgra: [*]const u32,
+        width: i32,
+        height: i32,
+        stride_pixels: i32,
+        max_side: i32,
+        out_len: *usize,
+    ) callconv(.c) ?[*]u8 = null,
+    translate_image_free: ?*const fn (ctx: ?*anyopaque, data: [*]u8) callconv(.c) void = null,
 
     pub fn can_record(self: *const Platform) bool {
         if (self.record_start == null) return false;

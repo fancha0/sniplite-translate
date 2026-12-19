@@ -13,7 +13,7 @@
 extern "C" {
 #endif
 
-#define SNIP_HOTKEY_COUNT 11
+#define SNIP_HOTKEY_COUNT 12
 
 /* A parsed command borrows the host's argument vector. Zero means absent.
  * Keep wire layouts and native path validation in the platform adapters. */
@@ -272,6 +272,7 @@ bool snip_core_pin_ocr(const uint32_t *pixels, int32_t width, int32_t height);
 #define SNIP_HOTKEY_OCR_COPY 8
 #define SNIP_HOTKEY_LONG 9
 #define SNIP_HOTKEY_WINDOW 10
+#define SNIP_HOTKEY_TRANSLATE 11
 typedef struct {
     uint32_t key;
     uint32_t modifiers;
@@ -304,9 +305,26 @@ bool snip_core_set_block_apps(const char *text);
 bool snip_core_disable_exit_ask(snip_exit_source_t source);
 snip_rect_t snip_core_prefs_field_rect(void);
 /* The visible native text field uses the host action for its setting. */
-enum { SNIP_FIELD_SAVE = 9, SNIP_FIELD_RECORD = 10, SNIP_FIELD_APPS = 16 };
+enum {
+    SNIP_FIELD_SAVE = 9, SNIP_FIELD_RECORD = 10, SNIP_FIELD_APPS = 16,
+    SNIP_FIELD_TRANSLATE_URL = 19, SNIP_FIELD_TRANSLATE_MODEL = 20,
+    SNIP_FIELD_TRANSLATE_KEY = 21, SNIP_FIELD_TRANSLATE_CUSTOM = 22,
+    SNIP_FIELD_TRANSLATE_DEEPL_URL = 23
+};
 uint32_t snip_core_prefs_field(void);
 const char *snip_core_prefs_field_text(void);
+uint32_t snip_core_prefs_field_count(void);
+uint32_t snip_core_prefs_field_action_at(uint32_t index);
+snip_rect_t snip_core_prefs_field_rect_at(uint32_t index);
+const char *snip_core_prefs_field_text_at(uint32_t index);
+bool snip_core_set_translate_text(uint32_t field, const char *text);
+void snip_core_set_translate_key_state(bool has_key);
+const char *snip_core_translate_base_url(void);
+const char *snip_core_translate_model(void);
+const char *snip_core_translate_target_prompt(void);
+uint32_t snip_core_translate_provider(void);
+const char *snip_core_translate_deepl_target(void);
+uint32_t snip_core_prefs_active_page(void);
 const char *snip_core_last_dir(void);
 void snip_core_set_last_dir(const char *path);
 const char *snip_core_output_dir(bool recording);
