@@ -127,11 +127,11 @@ pub const DisplayList = extern struct {
 // Semantic roles of retained compositor layers.
 pub const LayerKind = enum(c_int) {
     background = 0,
-    dim_top = 1,
-    dim_bottom = 2,
-    dim_left = 3,
-    dim_right = 4,
-    canvas = 5,
+    canvas = 1,
+    dim_top = 2,
+    dim_bottom = 3,
+    dim_left = 4,
+    dim_right = 5,
     frame_top = 6,
     frame_bottom = 7,
     frame_left = 8,
@@ -480,6 +480,7 @@ pub const Platform = extern struct {
     save_panel: ?*const fn (ctx: ?*anyopaque, opening: bool) callconv(.c) void = null,
     nudge_cursor: ?*const fn (ctx: ?*anyopaque, display: i32, dx: i32, dy: i32) callconv(.c) void = null,
     record_state: ?*const fn () callconv(.c) c_int = null,
+    record_command: ?*const fn (stop: bool) callconv(.c) void = null,
     pin_move_editor: ?*const fn (ctx: ?*anyopaque, dx: i32, dy: i32) callconv(.c) bool = null,
 
     capture_read: ?*const fn (ctx: ?*anyopaque, display: i32, rect: Rect, pixels: [*]u32) callconv(.c) bool = null,

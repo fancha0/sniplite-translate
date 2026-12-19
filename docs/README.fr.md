@@ -73,7 +73,7 @@ Mises à jour, lancement au démarrage et téléchargement intégré de l'OCR so
 | `Ctrl+S` | Enregistrer |
 | `Ctrl+T` / `Clic central` | Épingler directement |
 | `Ctrl+L` | Capture longue |
-| `Ctrl+Shift+R` | Enregistrer l'écran (MP4 / WMV / GIF) |
+| `Ctrl+Shift+R` | Démarrer ou arrêter l’enregistrement (MP4 / WMV / GIF) |
 | `Esc` | Annuler |
 
 Clic droit sur l'icône de la barre d'état → **Préférences** pour tous les raccourcis et options. Presque tout est modifiable.

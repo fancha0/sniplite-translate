@@ -75,6 +75,8 @@ const Key = enum(u8) {
     rec_cursor,
     rec_audio,
     rec_click_fx,
+    rec_toolbar,
+    rec_include_toolbar,
     color_hex,
     picker_live,
     ocr_enabled,
@@ -103,16 +105,16 @@ const Key = enum(u8) {
     tool_text_outline_color,
 };
 const flags = [_]struct { Key, Text }{
-    .{ .tray, "show_tray_icon" },                   .{ .autostart, "autostart" },                      .{ .auto_update, "auto_update" },
-    .{ .open_capture, "open_capture_on_launch" },   .{ .also_save, "also_save_on_copy" },              .{ .double_click_copy, "auto_copy_on_double_click" },
-    .{ .app_name, "app_name_prefix" },              .{ .rotate, "rotate_selection" },                  .{ .remember_tools, "remember_tools" },
-    .{ .hdr_output, "hdr_output" },                 .{ .pin_top, "pin_always_on_top" },                .{ .pin_text, "pin_text_enabled" },
-    .{ .pin_border, "pin_border" },                 .{ .pin_shadow, "pin_shadow" },                    .{ .rec_border, "rec_border" },
-    .{ .rec_cursor, "rec_cursor" },                 .{ .rec_click_fx, "rec_click_fx" },                .{ .color_hex, "picker_hex_default" },
-    .{ .picker_live, "picker_live" },               .{ .ocr_enabled, "ocr_enabled" },                  .{ .hotkey_priority, "hotkey_priority" },
-    .{ .ocr_preserve_table, "ocr_preserve_table" }, .{ .block_fullscreen, "yield_hotkey_fullscreen" },
-    .{ .translate_enabled, "translate_enabled" },
-    .{ .translate_multimodal, "translate_multimodal" },
+    .{ .tray, "show_tray_icon" },                      .{ .autostart, "autostart" },             .{ .auto_update, "auto_update" },
+    .{ .open_capture, "open_capture_on_launch" },      .{ .also_save, "also_save_on_copy" },     .{ .double_click_copy, "auto_copy_on_double_click" },
+    .{ .app_name, "app_name_prefix" },                 .{ .rotate, "rotate_selection" },         .{ .remember_tools, "remember_tools" },
+    .{ .hdr_output, "hdr_output" },                    .{ .pin_top, "pin_always_on_top" },       .{ .pin_text, "pin_text_enabled" },
+    .{ .pin_border, "pin_border" },                    .{ .pin_shadow, "pin_shadow" },           .{ .rec_border, "rec_border" },
+    .{ .rec_cursor, "rec_cursor" },                    .{ .rec_click_fx, "rec_click_fx" },       .{ .rec_toolbar, "rec_toolbar" },
+    .{ .rec_include_toolbar, "rec_include_toolbar" },  .{ .color_hex, "picker_hex_default" },    .{ .picker_live, "picker_live" },
+    .{ .ocr_enabled, "ocr_enabled" },                  .{ .hotkey_priority, "hotkey_priority" }, .{ .ocr_preserve_table, "ocr_preserve_table" },
+    .{ .block_fullscreen, "yield_hotkey_fullscreen" },
+    .{ .translate_enabled, "translate_enabled" },      .{ .translate_multimodal, "translate_multimodal" },
 };
 const hk = std.meta.fieldNames(Key).len;
 const bind = hk + hotkeys.len;
@@ -484,6 +486,7 @@ const Entry = struct {
 const Entries = struct {
     values: [count]?Text = @splat(null),
     order: [count]u8 = undefined,
+    repair: [config.HOTKEY_COUNT]bool = @splat(false),
     len: usize = 0,
 
     fn load(self: *Entries, cfg: *Config, section: Text, preview: bool) void {
@@ -505,6 +508,27 @@ const Entries = struct {
         for (self.values, 0..) |value, i| {
             if (value) |v| apply(cfg, @intCast(i), v, preview);
         }
+        // Resolve old empty bindings after reading all slots, independent of file order.
+        for (0..config.HOTKEY_COUNT) |slot| {
+            if (!config.HotkeySlot.required(slot)) continue;
+            const saved = config.Hotkey.parse(self.values[hk + slot] orelse "");
+            self.repair[slot] = saved == null or saved.?.key == 0;
+            for (0..config.HOTKEY_COUNT) |other| {
+                if (config.HotkeySlot.required(other)) continue;
+                if (std.mem.eql(u8, cfg.hotkey_slice(slot), cfg.hotkey_slice(other))) {
+                    cfg.set_hotkey(other, "None");
+                    self.repair[other] = true;
+                }
+            }
+        }
+    }
+
+    // Persist repairs on the next normal save without overwriting unrelated disk edits.
+    fn replacement(self: *const Entries, cfg: *const Config, old: *const Config, disk: *const Config, id: usize, tmp: *[32]u8) ?Text {
+        if (id >= hk and id < bind and self.repair[id - hk] and
+            std.mem.eql(u8, cfg.hotkey_slice(id - hk), disk.hotkey_slice(id - hk)))
+            return render(cfg, id, tmp);
+        return changed(cfg, old, id, tmp);
     }
 };
 
@@ -583,7 +607,7 @@ pub fn merge(cfg: *const Config, baseline: ?*const Config, original: Text, buf: 
     if (s.kind == .sniplite) {
         var start = s.preamble;
         for (entries.order[0..entries.len]) |id| {
-            const value = changed(cfg, old, id, &tmp) orelse continue;
+            const value = entries.replacement(cfg, old, &disk, id, &tmp) orelse continue;
             const raw = entries.values[id].?;
             const pos = @intFromPtr(raw.ptr) - @intFromPtr(text.ptr);
             try out.add(text[start..pos]);
@@ -614,7 +638,7 @@ pub fn merge(cfg: *const Config, baseline: ?*const Config, original: Text, buf: 
         const source = if (s.kind == .preview and baseline != null and changed(cfg, old, id, &tmp) == null) &disk else cfg;
         if (s.kind != .sniplite and id >= bind and id < swatch and
             std.meta.eql(source.editor_keys[id - bind], config.DEFAULT_EDITOR_KEYS[id - bind])) continue;
-        const value = (if (s.kind == .sniplite) changed(cfg, old, id, &tmp) else render(source, id, &tmp)) orelse continue;
+        const value = (if (s.kind == .sniplite) entries.replacement(cfg, old, &disk, id, &tmp) else render(source, id, &tmp)) orelse continue;
         try out.newline(eol);
         try out.add(name_at(id));
         try out.add("=");

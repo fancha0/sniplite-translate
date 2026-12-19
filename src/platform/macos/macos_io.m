@@ -241,6 +241,7 @@ bool macos_hdr_output(void *ctx, const uint8_t *png, size_t length, int32_t mode
 }
 @property (nonatomic, assign) NSSize baseSize;
 @property (nonatomic, assign) CGFloat zoomFactor;
+@property (nonatomic, assign) float initialFit;
 @property (nonatomic, assign) CGImageRef pinImage;
 @property (nonatomic, strong) NSTextField *zoomBadge;
 @property (nonatomic, strong) NSTimer *badgeTimer;
@@ -483,11 +484,12 @@ void macos_pin_edit_end(void) {
     }];
 }
 
-- (void)zoomTo:(CGFloat)z around:(NSPoint)anchor {
+- (void)zoomTo:(CGFloat)z steps:(int)steps around:(NSPoint)anchor {
     NSRect old = self.frame;
     CGFloat scale = self.backingScaleFactor;
-    CGFloat limit = fmin(16.0, 16000.0 / (scale * fmax(self.baseSize.width, self.baseSize.height)));
-    self.zoomFactor = fmin(limit, fmax(0.05, z));
+    int longest = (int)ceil(scale * fmax(self.baseSize.width, self.baseSize.height));
+    if (steps) longest = MAX(longest, (int)MAX(CGImageGetWidth(self.pinImage), CGImageGetHeight(self.pinImage)));
+    self.zoomFactor = snip_core_pin_zoom((float)z, steps, longest, self.initialFit);
     CGFloat w = fmax(8.0, round(self.baseSize.width * scale * self.zoomFactor)) / scale;
     CGFloat h = fmax(8.0, round(self.baseSize.height * scale * self.zoomFactor)) / scale;
     /* A reset or corner drag can pivot around a point outside every screen.
@@ -511,7 +513,7 @@ void macos_pin_edit_end(void) {
 
 - (void)magnifyWithEvent:(NSEvent *)event {
     if (event.magnification != 0)
-        [self zoomTo:self.zoomFactor * (1 + event.magnification) around:[self convertPointToScreen:event.locationInWindow]];
+        [self zoomTo:self.zoomFactor * (1 + event.magnification) steps:0 around:[self convertPointToScreen:event.locationInWindow]];
 }
 
 - (void)scrollWheel:(NSEvent *)event {
@@ -527,8 +529,7 @@ void macos_pin_edit_end(void) {
         self.alphaValue = fmin(1.0, fmax(0.1, self.alphaValue + steps * 0.1));
         [self showBadge:[NSString stringWithFormat:@"%d%%", (int)llround(self.alphaValue * 100)]];
     } else {
-        int longest = (int)MAX(CGImageGetWidth(self.pinImage), CGImageGetHeight(self.pinImage));
-        [self zoomTo:snip_core_pin_zoom((float)self.zoomFactor, steps, longest)
+        [self zoomTo:self.zoomFactor steps:steps
               around:[self convertPointToScreen:event.locationInWindow]];
     }
 }
@@ -560,7 +561,7 @@ void macos_pin_edit_end(void) {
     if (!w || !h) return;
     NSPoint pt = [self convertPointToScreen:event.locationInWindow];
     CGFloat z = self.initialZoom + ((pt.x - self.cornerStart.x) * w + (pt.y - self.cornerStart.y) * h) / (w * w + h * h);
-    [self zoomTo:z around:self.cornerAnchor];
+    [self zoomTo:z steps:0 around:self.cornerAnchor];
 }
 
 - (void)mouseUp:(NSEvent *)event {
@@ -724,7 +725,7 @@ void macos_pin_edit_end(void) {
 - (void)onMenuReset:(id)sender {
     (void)sender;
     _zoomFrame.size.width = 0;
-    [self zoomTo:1 around:NSMakePoint(NSMinX(self.frame), NSMaxY(self.frame))];
+    [self zoomTo:1 steps:0 around:NSMakePoint(NSMinX(self.frame), NSMaxY(self.frame))];
 }
 
 - (void)onMenuTopmost:(id)sender {
@@ -832,6 +833,7 @@ static bool create_pin_from_cgimage(macos_context_t *mac, CGImageRef img, NSRect
     panel.hasShadow = prefs.pin_shadow;
     panel.baseSize = original;
     panel.zoomFactor = zoom;
+    panel.initialFit = (float)zoom;
     panel.pinImage = CGImageRetain(img);
     panel.macContext = mac;
 
@@ -1543,7 +1545,7 @@ static NSPanel *long_panel(NSRect rect) {
 /* Never move the pointer or scroll a different window after a task switch. */
 - (void)scrollStep:(NSTimer *)timer {
     (void)timer;
-    NSPoint p = NSMakePoint(NSMidX(_area), NSMidY(_area));
+    NSPoint p = NSMakePoint(NSMidX(_area), NSMinY(_area) + NSHeight(_area) / 3);
     pid_t active = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
     if (_bar.partial) return;
     _misses = _lastPosition == _bar.position ? _misses + 1 : 0;
@@ -1824,7 +1826,7 @@ static BOOL edit_stitch(macos_context_t *mac, NSScreen *screen, int32_t display)
     if (!_stream) snip_core_stitch_detach();
     snip_long_bar_t old = _bar;
     snip_core_stitch_bar(&_bar, -1, -1, NULL);
-    if (_wheel && (_bar.lost || _bar.full)) [self stopAuto];
+    if (_wheel && (_bar.lost || _bar.full || (_started && _lastPosition < 0 && old.rows != _bar.rows))) [self stopAuto];
     if (_bar.full) [self stopStream];
     if (!_started || _bar.position != old.position || _bar.rows != old.rows || _bar.paint_revision != old.paint_revision) [self refreshPreview];
     if (!_started || _bar.rows != old.rows || _bar.lost != old.lost || _bar.full != old.full || _bar.partial != old.partial) self.needsDisplay = YES;
@@ -1880,7 +1882,7 @@ static BOOL edit_stitch(macos_context_t *mac, NSScreen *screen, int32_t display)
         [self streamFailed:error];
         return;
     }
-    NSPoint p = NSMakePoint(NSMidX(_area), NSMidY(_area));
+    NSPoint p = NSMakePoint(NSMidX(_area), NSMinY(_area) + NSHeight(_area) / 3);
     _windowID = [NSWindow windowNumberAtPoint:p belowWindowWithWindowNumber:0];
     for (SCWindow *window in content.windows) {
         if (window.windowID != _windowID || window.windowLayer != 0) continue;

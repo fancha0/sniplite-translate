@@ -73,7 +73,7 @@ Auto-update, launch at startup, and in-app OCR download are disabled in the port
 | `Ctrl+S` | Save capture |
 | `Ctrl+T` / `Middle click` | Pin directly |
 | `Ctrl+L` | Long screenshot |
-| `Ctrl+Shift+R` | Record screen (MP4 / WMV / GIF) |
+| `Ctrl+Shift+R` | Start or stop recording (MP4 / WMV / GIF) |
 | `Esc` | Cancel |
 
 Right-click the tray icon → **Settings** for more shortcuts and options. Most shortcuts can be remapped.

@@ -972,20 +972,17 @@ void macos_layer_set_box(void *ctx,
     if (visible) layer.frame = pt_rect;
 }
 
-/* Keep the original display untouched. A path clips the annotation plane
- * and punches the same four-corner hole in the dim layer. */
+/* The dim layer covers both the frozen display and the annotation plane. */
 static void sync_rotation(macos_display_slot_t *slot, int32_t index) {
     snip_point_t points[4];
     CALayer *dim = (__bridge CALayer *)slot->layers[SNIP_LAYER_DIM_TOP];
     CAShapeLayer *frame = (__bridge CAShapeLayer *)slot->layers[SNIP_LAYER_FRAME_TOP];
-    CALayer *canvas = (__bridge CALayer *)slot->layers[SNIP_LAYER_CANVAS];
     bool active = snip_core_rotation(index, points);
     if (!active && !dim.mask) return;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     if (!active) {
         dim.mask = nil;
-        canvas.mask = nil;
         frame.path = nil;
         frame.backgroundColor = frame.strokeColor;
         [CATransaction commit];
@@ -1005,20 +1002,16 @@ static void sync_rotation(macos_display_slot_t *slot, int32_t index) {
     frame.path = shape;
     frame.frame = dim.frame;
     frame.hidden = NO;
-    for (int i = 0; i < 2; i++) {
-        CALayer *layer = i ? canvas : dim;
-        CAShapeLayer *mask = (CAShapeLayer *)layer.mask ?: [CAShapeLayer layer];
-        mask.frame = layer.bounds;
-        mask.contentsScale = scale;
-        mask.fillRule = kCAFillRuleEvenOdd;
-        CGMutablePathRef clip = CGPathCreateMutable();
-        if (!i) CGPathAddRect(clip, NULL, layer.bounds);
-        CGAffineTransform offset = CGAffineTransformMakeTranslation(-layer.frame.origin.x, -layer.frame.origin.y);
-        CGPathAddPath(clip, &offset, shape);
-        mask.path = clip;
-        CGPathRelease(clip);
-        if (!layer.mask) layer.mask = mask;
-    }
+    CAShapeLayer *mask = (CAShapeLayer *)dim.mask ?: [CAShapeLayer layer];
+    mask.frame = dim.bounds;
+    mask.contentsScale = scale;
+    mask.fillRule = kCAFillRuleEvenOdd;
+    CGMutablePathRef clip = CGPathCreateMutable();
+    CGPathAddRect(clip, NULL, dim.bounds);
+    CGPathAddPath(clip, NULL, shape);
+    mask.path = clip;
+    CGPathRelease(clip);
+    if (!dim.mask) dim.mask = mask;
     CGPathRelease(shape);
     [CATransaction commit];
 }

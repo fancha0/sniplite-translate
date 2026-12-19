@@ -91,11 +91,11 @@ typedef enum {
 /* Semantic roles of retained compositor layers for zero-upload movement. */
 typedef enum {
     SNIP_LAYER_BACKGROUND = 0,
-    SNIP_LAYER_DIM_TOP = 1,
-    SNIP_LAYER_DIM_BOTTOM = 2,
-    SNIP_LAYER_DIM_LEFT = 3,
-    SNIP_LAYER_DIM_RIGHT = 4,
-    SNIP_LAYER_CANVAS = 5,
+    SNIP_LAYER_CANVAS = 1,
+    SNIP_LAYER_DIM_TOP = 2,
+    SNIP_LAYER_DIM_BOTTOM = 3,
+    SNIP_LAYER_DIM_LEFT = 4,
+    SNIP_LAYER_DIM_RIGHT = 5,
     SNIP_LAYER_FRAME_TOP = 6,
     SNIP_LAYER_FRAME_BOTTOM = 7,
     SNIP_LAYER_FRAME_LEFT = 8,

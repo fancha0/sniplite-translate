@@ -198,16 +198,26 @@ struct win_scene *win_scene_freeze(struct win_present *p, ID3D11DeviceContext *d
     return NULL;
 }
 
+bool win_scene_attach(struct win_scene *s, HWND hwnd) {
+    if (s->target) return true;
+    Device *dev = s->present->dev;
+    Target *target = NULL;
+    if (FAILED(dev->vt->target(dev, hwnd, TRUE, &target))) return false;
+    if (FAILED(target->vt->root(target, s->layers[0]))) {
+        scene_release(target);
+        return false;
+    }
+    s->target = target;
+    s->present->dirty = true;
+    return true;
+}
+
 bool win_scene_present(win_display_slot_t *slot) {
     struct win_scene *s = slot->scene;
     Device *dev = s->present->dev;
     Visual *root = s->layers[0];
-    bool changed = !s->target;
-    if (!s->target) {
-        if (FAILED(dev->vt->target(dev, slot->overlay_hwnd, TRUE, &s->target)) ||
-            FAILED(s->target->vt->root(s->target, root)))
-            return false;
-    }
+    bool changed = false;
+    if (!win_scene_attach(s, slot->overlay_hwnd)) return false;
     /* Keep hidden visuals in the same z order, but drop their backing store. */
     Visual *prev = NULL;
     for (int k = 1; k < SNIP_LAYER_COUNT; k++) {

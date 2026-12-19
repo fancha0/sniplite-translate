@@ -124,6 +124,8 @@ const WidgetId = enum(u16) {
     rec_rate = 409,
     rec_audio = 410,
     rec_click_fx = 411,
+    rec_toolbar = 412,
+    rec_include_toolbar = 413,
     // Color Picker
     pick_hex = 500,
     pick_rgb = 501,
@@ -385,7 +387,7 @@ pub const PrefsUi = struct {
                 y += dip(scale, 10);
                 self.add_heading(x0, &y, pane_w, scale, locale.tr(.startup));
                 self.add_check_help(platform, x0, &y, pane_w, row_h, gap, scale, .show_tray, if (self.include_permissions_page) locale.tr(.show_menu_bar_icon) else locale.tr(.show_tray_icon), cfg.show_tray_icon, if (self.include_permissions_page) locale.tr(.right_click_a_pin_to) else locale.tr(.right_click_a_pin_to_other));
-                self.add_choice(.checkbox, x0, &y, pane_w, row_h, gap, .autostart, locale.tr(.launch_at_system_login), cfg.autostart);
+                self.add_check_help(platform, x0, &y, pane_w, row_h, gap, scale, .autostart, locale.tr(.launch_at_system_login), cfg.autostart, locale.tr(.portable_autostart_hint));
                 self.add_check_help(platform, x0, &y, pane_w, row_h, gap, scale, .open_capture, locale.tr(.start_capture_immediately_when_launched), cfg.open_capture_on_launch, locale.tr(.launch_to_capture_login_starts));
 
                 y += dip(scale, 10);
@@ -462,6 +464,9 @@ pub const PrefsUi = struct {
                 self.add_choice(.checkbox, x0, &y, pane_w, row_h, gap, .rec_border, locale.tr(.show_recording_area_border), cfg.rec_border);
                 self.add_choice(.checkbox, x0, &y, pane_w, row_h, gap, .rec_cursor, locale.tr(.capture_mouse_cursor), cfg.rec_cursor);
                 if (cfg.rec_cursor and self.click_effects_available) self.add_choice(.checkbox, x0, &y, pane_w, row_h, gap, .rec_click_fx, locale.tr(.highlight_mouse_clicks), cfg.rec_click_fx);
+                self.add_choice(.checkbox, x0, &y, pane_w, row_h, gap, .rec_toolbar, locale.tr(.show_recording_toolbar), cfg.rec_toolbar);
+                self.add_check_help(platform, x0, &y, pane_w, row_h, gap, scale, .rec_include_toolbar, locale.tr(.include_recording_toolbar), cfg.rec_include_toolbar, locale.tr(.include_recording_toolbar_hint));
+                self.widgets[self.widget_count - 2].enabled = cfg.rec_toolbar;
                 y += dip(scale, 4);
                 self.add_button(x0, &y, btn_w, row_h, gap, .rec_jump_keys, locale.tr(.set_recording_hotkey));
             },
@@ -522,8 +527,11 @@ pub const PrefsUi = struct {
                     else
                         cfg.editor_label(@fromBackingInt(@intCast(index + 1)), &self.editor_labels[index]);
                     const selected = self.recording_hk_slot == @as(i32, @intCast(i));
+                    const required = config.HotkeySlot.required(i);
+                    const prompt = if (required) locale.tr(.press_key_esc_cancels) else locale.tr(.press_key_esc_clears);
+                    const field_right = x0 + split + @min(dip(scale, 220), field_w - dip(scale, 28));
                     const val = if (selected)
-                        (if (self.hotkey_conflict) locale.tr(.already_in_use) else if (self.hotkey_reserved) locale.tr(.choose_another_shortcut) else locale.tr(.press_key_esc_clears))
+                        (if (self.hotkey_conflict) locale.tr(.already_in_use) else if (self.hotkey_reserved) locale.tr(.choose_another_shortcut) else prompt)
                     else if (shortcut.len == 0 or std.mem.eql(u8, shortcut, "None"))
                         locale.tr(.none)
                     else
@@ -531,12 +539,13 @@ pub const PrefsUi = struct {
                     self.push(.{
                         .kind = .hotkey,
                         .id = @as(WidgetId, @fromBackingInt(@intCast(@backingInt(WidgetId.hk_slot_0) + i))),
-                        .rect = Rect{ .left = x0 + split, .top = y, .right = x0 + split + @min(dip(scale, 220), field_w), .bottom = y + row_h },
+                        .rect = Rect{ .left = x0 + split, .top = y, .right = field_right, .bottom = y + row_h },
                         .label = label,
                         .value_text = val,
                         .enabled = !global or self.unavailable_hotkeys & (@as(u32, 1) << @intCast(i)) == 0,
                         .selected = selected,
                     });
+                    if (required) self.add_row_help(field_right + dip(scale, 4), y, row_h, scale, locale.tr(.hotkey_required));
                     y += row_h + gap;
                 }
                 y += dip(scale, 8);
@@ -714,14 +723,18 @@ pub const PrefsUi = struct {
         const cw = @min(lw + inset + dip(scale, 8), w - side - dip(scale, 4));
         var row = y.*;
         self.add_choice(.checkbox, x, &row, cw, row_h, gap, id, label, checked);
-        const hx = x + cw + dip(scale, 2);
+        self.add_row_help(x + cw + dip(scale, 2), y.*, row_h, scale, hint);
+        y.* = row;
+    }
+
+    fn add_row_help(self: *PrefsUi, hx: i32, y: i32, row_h: i32, scale: f32, hint: []const u8) void {
+        const side = dip(scale, 24);
         self.push(.{
             .kind = .help,
-            .rect = Rect{ .left = hx, .top = y.* + @divTrunc(row_h - side, 2), .right = hx + side, .bottom = y.* + @divTrunc(row_h + side, 2) },
+            .rect = Rect{ .left = hx, .top = y + @divTrunc(row_h - side, 2), .right = hx + side, .bottom = y + @divTrunc(row_h + side, 2) },
             .hint = hint,
             .glyph = .help,
         });
-        y.* = row;
     }
 
     fn add_radio_pair(self: *PrefsUi, x: i32, y: *i32, w: i32, row_h: i32, gap: i32, scale: f32, id1: WidgetId, l1: []const u8, c1: bool, id2: WidgetId, l2: []const u8, c2: bool) void {
@@ -1044,7 +1057,7 @@ pub const PrefsUi = struct {
                 self.hovered_help_idx = @intCast(idx);
                 return .none;
             }
-            if (w.id == .none or ((w.kind == .button or w.kind == .combo) and !w.enabled)) continue;
+            if (w.id == .none or (!w.enabled and w.kind != .hotkey)) continue;
             self.hovered_help_idx = -1;
 
             // Keep feedback local to the clicked control.
@@ -1108,6 +1121,10 @@ pub const PrefsUi = struct {
             const slot: usize = @intCast(self.recording_hk_slot);
             self.hotkey_conflict = false;
             self.hotkey_reserved = false;
+            if (clear and config.HotkeySlot.required(slot)) {
+                self.recording_hk_slot = -1;
+                return true;
+            }
             if (slot >= config.HOTKEY_COUNT) {
                 const index = slot - config.HOTKEY_COUNT;
                 if (clear) {
@@ -1210,6 +1227,8 @@ pub const PrefsUi = struct {
             .rec_border => cfg.rec_border = !cfg.rec_border,
             .rec_cursor => cfg.rec_cursor = !cfg.rec_cursor,
             .rec_click_fx => cfg.rec_click_fx = !cfg.rec_click_fx,
+            .rec_toolbar => cfg.rec_toolbar = !cfg.rec_toolbar,
+            .rec_include_toolbar => cfg.rec_include_toolbar = !cfg.rec_include_toolbar,
             .pick_hex => cfg.picker_hex_default = true,
             .pick_rgb => cfg.picker_hex_default = false,
             .pick_live => cfg.picker_live = !cfg.picker_live,
@@ -1406,21 +1425,23 @@ pub const PrefsUi = struct {
                     draw_text_aligned(target, platform, &font_body, w.label, w.rect, pal.muted, false);
                 },
                 .checkbox, .radio => {
-                    const face = button.paint(target, w.rect, if (is_hover) pal.paper_hover else null);
-                    const bg = if (is_hover) pal.paper_hover else pal.paper;
+                    const hover = is_hover and w.enabled;
+                    const ink = if (w.enabled) pal.ink else pal.disabled_ink;
+                    const face = button.paint(target, w.rect, if (hover) pal.paper_hover else null);
+                    const bg = if (hover) pal.paper_hover else pal.paper;
                     if (has_ripple) {
                         self.paint_ripple(target, face, pal.ink, ripple_progress, scale);
                     }
                     const side = dip(scale, 16);
                     const mx = face.left + dip(scale, 8);
                     const my = @divTrunc(face.top + face.bottom - side, 2);
-                    @import("../controls/check.zig").draw_selection_mark(target, .{ .left = mx, .top = my, .right = mx + side, .bottom = my + side }, w.kind == .radio, w.checked, pal.ink, pal.muted, bg);
+                    @import("../controls/check.zig").draw_selection_mark(target, .{ .left = mx, .top = my, .right = mx + side, .bottom = my + side }, w.kind == .radio, w.checked, ink, if (w.enabled) pal.muted else pal.disabled_ink, bg);
                     draw_text_aligned(target, platform, &font_body, w.label, .{
                         .left = mx + side + dip(scale, 9),
                         .top = face.top,
                         .right = face.right - dip(scale, 4),
                         .bottom = face.bottom,
-                    }, pal.ink, false);
+                    }, ink, false);
                 },
                 .button => {
                     const face = button.paint(target, w.rect, pal.field_bg(is_hover and w.enabled));

@@ -69,6 +69,18 @@ pub fn build(b: *std.Build) void {
     add_simd_assembly(b, core_mod, arch);
     core_mod.addImport("labels", labels);
 
+    const test_step = b.step("test", "Run shared core tests");
+    for ([_][]const u8{ "src/record_controls_test.zig", "src/annotation_test.zig" }) |source| {
+        const tests = b.addTest(.{ .root_module = b.createModule(.{
+            .root_source_file = b.path(source),
+            .target = target,
+            .link_libc = true,
+        }) });
+        tests.root_module.addImport("labels", labels);
+        add_simd_assembly(b, tests.root_module, arch);
+        test_step.dependOn(&b.addRunArtifact(tests).step);
+    }
+
     const core_lib = b.addLibrary(.{
         .name = "sniplite_core",
         .linkage = .static,

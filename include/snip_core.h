@@ -172,7 +172,7 @@ uint32_t snip_update_end(uint32_t result, const char *location);
 /* Current selection and its rotated software mask. */
 bool snip_core_rotation(int32_t display, snip_point_t points[4]);
 void snip_core_rotation_band(const snip_point_t points[4], snip_rect_t band, uint32_t *dst,
-                             const uint32_t *src, size_t stride, size_t dst_pitch, float scale, uint32_t color);
+                             size_t dst_pitch, float scale, uint32_t color);
 void snip_core_dim_row(uint32_t *dst, const uint32_t *src, size_t count);
 /* Pixel strides. A null source identifies a solid premultiplied BGRA layer. */
 void snip_core_blend_layer(uint32_t *dst, size_t pitch, const uint32_t *src, size_t stride,
@@ -253,7 +253,7 @@ int32_t snip_core_record_bar(const snip_record_bar_t *bar, float scale,
 /* Floating pin transforms use separate source and destination BGRA buffers. */
 enum { SNIP_PIN_CW = 1, SNIP_PIN_CCW, SNIP_PIN_FLIP_X, SNIP_PIN_FLIP_Y };
 bool snip_core_pin_transform(uint32_t *dst, const uint32_t *src, int32_t width, int32_t height, uint32_t op);
-float snip_core_pin_zoom(float current, int32_t steps, int32_t longest);
+float snip_core_pin_zoom(float current, int32_t steps, int32_t longest, float initial_fit);
 snip_rect_t snip_core_pin_frame(snip_rect_t view, int32_t width, int32_t height);
 bool snip_core_pin_edit(snip_rect_t frame);
 uint32_t snip_core_pin_key(uint32_t key, uint32_t modifiers);
@@ -282,7 +282,7 @@ typedef struct {
     bool pin_top, pin_text, rec_border, rec_cursor;
     bool app_prefix, app_title, ocr_table, capture_gdi;
     int32_t fps, rec_quality, rec_kbps, rec_countdown, rec_format, rec_audio, detect_mode;
-    bool rec_click_fx, hdr_output, ocr_enabled, save_jpeg;
+    bool rec_click_fx, rec_toolbar, rec_include_toolbar, hdr_output, ocr_enabled, save_jpeg;
     bool pin_border, pin_shadow, hotkey_priority;
 } snip_settings_t;
 

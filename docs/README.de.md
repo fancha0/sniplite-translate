@@ -73,7 +73,7 @@ Updates, Autostart und der In-App-OCR-Download sind in der portablen Version dea
 | `Ctrl+S` | Speichern |
 | `Ctrl+T` / `Mittelklick` | Direkt anheften |
 | `Ctrl+L` | Scrollaufnahme |
-| `Ctrl+Shift+R` | Bildschirmaufnahme (MP4 / WMV / GIF) |
+| `Ctrl+Shift+R` | Bildschirmaufnahme starten oder stoppen (MP4 / WMV / GIF) |
 | `Esc` | Abbrechen |
 
 Rechtsklick aufs Tray-Symbol → **Einstellungen** für weitere Kürzel und Optionen. Fast alle sind anpassbar.

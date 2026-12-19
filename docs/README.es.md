@@ -73,7 +73,7 @@ Las actualizaciones, el inicio con Windows y la descarga de OCR desde la app est
 | `Ctrl+S` | Guardar |
 | `Ctrl+T` / `Clic central` | Fijar directamente |
 | `Ctrl+L` | Captura larga |
-| `Ctrl+Shift+R` | Grabar pantalla (MP4 / WMV / GIF) |
+| `Ctrl+Shift+R` | Iniciar o detener la grabación (MP4 / WMV / GIF) |
 | `Esc` | Cancelar |
 
 Clic derecho en el icono de la bandeja → **Ajustes** para ver más atajos y opciones. Casi todos son personalizables.

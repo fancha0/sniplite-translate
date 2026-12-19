@@ -10,27 +10,15 @@ const Rect = types.Rect;
 const px = @import("../ui/metrics.zig").px;
 const box = @import("../ui/layout.zig").box;
 
-pub fn place(cursor: types.Point, bounds: Rect, scale: f32, picker: bool, bars: ?Rect) Rect {
+pub fn place(cursor: types.Point, bounds: Rect, scale: f32, picker: bool, sampling: bool) Rect {
     const cell = @max(px(if (picker) 6 else 5, scale), 3);
     const w = 25 * cell + 2;
     const h = 19 * cell + 2 + px(if (picker) 64 else 46, scale);
     // The sampler points down and left. Keep its handle clear at either edge.
-    const gap = px(if (picker or bars != null) 32 else 18, scale);
+    const gap = px(if (picker or sampling) 32 else 18, scale);
     const x = if (cursor.x + gap + w <= bounds.right) cursor.x + gap else @max(0, cursor.x - gap - w);
     const y = if (cursor.y + gap + h <= bounds.bottom) cursor.y + gap else @max(0, cursor.y - gap - h);
-    const preview = box(x, y, w, h);
-    const tools = bars orelse return preview;
-    if (tools.is_empty() or preview.intersect(tools).is_empty()) return preview;
-
-    // Keep the horizontal cursor clearance and shift to the nearer free row.
-    const pad = px(4, scale);
-    const above = tools.top - pad - h;
-    const below = tools.bottom + pad;
-    if (above >= 0 and (below + h > bounds.bottom or y - above <= below - y)) return box(x, above, w, h);
-    if (below + h <= bounds.bottom) return box(x, below, w, h);
-    if (tools.right + pad + w <= bounds.right) return box(tools.right + pad, y, w, h);
-    if (tools.left >= w + pad) return box(tools.left - pad - w, y, w, h);
-    return preview;
+    return box(x, y, w, h);
 }
 
 pub const PickerInfo = struct {

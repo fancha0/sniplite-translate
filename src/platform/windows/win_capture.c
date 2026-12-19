@@ -541,6 +541,15 @@ static HRESULT capture_fast(enum_monitor_ctx_t *batch, win_display_slot_t *slot,
         }
         if (hr != DXGI_ERROR_ACCESS_LOST) *hdr = source->hdr;
         if (hr == S_OK) {
+            /* A single primed output can freeze before the magnifier's GPU
+             * readback. Keep multiple monitors in the same final commit. */
+            RECT bounds;
+            HWND target = batch->windows[i];
+            bool primed = source->scene && target && GetWindowRect(target, &bounds) &&
+                          EqualRect(&bounds, &slot->monitor_rect);
+            bool attached = primed && batch->count == 1 && source->desktop && !source->masked &&
+                            win_scene_attach(source->scene, target);
+            if (attached) win_scene_commit(source->scene);
             if (!source->stage || !read_texture(source, slot, preserve)) {
                 if (FAILED(ID3D11Device_GetDeviceRemovedReason(item->device))) batch->stale = true;
                 hr = source->masked ? E_ABORT : S_FALSE;
@@ -550,15 +559,16 @@ static HRESULT capture_fast(enum_monitor_ctx_t *batch, win_display_slot_t *slot,
             } else {
                 slot->scene = source->scene;
                 source->scene = NULL;
-                /* Output order can differ from EnumDisplayMonitors. A reconnect
-                 * during acquisition can also move an otherwise valid output. */
-                RECT bounds;
-                if (slot->scene && batch->windows[i] && GetWindowRect(batch->windows[i], &bounds) &&
-                    EqualRect(&bounds, &slot->monitor_rect)) {
+                if (primed) {
                     slot->primed = true;
-                    slot->overlay_hwnd = batch->windows[i];
+                    slot->overlay_hwnd = target;
                     batch->windows[i] = NULL;
                 }
+            }
+            if (attached && hr != S_OK) {
+                /* A blank virtual output must not hide the desktop from GDI. */
+                ShowWindow(target, SW_HIDE);
+                DwmFlush();
             }
         }
         known = hr != DXGI_ERROR_ACCESS_LOST;

@@ -162,5 +162,14 @@ pub fn hotkey(state: *CoreState, slot: u32) void {
     if (slot >= config.HOTKEY_COUNT or state.session.is_active()) return;
     state.session.stream.push(.{ .kind = .hotkey, .detail = slot });
     const binding: config.HotkeySlot = @fromBackingInt(@intCast(slot));
+    // Only an explicit global shortcut toggles recording. Menu actions still start it.
+    if (binding == .record) {
+        if (state.platform.record_state) |status| {
+            if (status() > 0) {
+                if (state.platform.record_command) |command| command(true);
+                return;
+            }
+        }
+    }
     run(state, actions.command(binding), true);
 }

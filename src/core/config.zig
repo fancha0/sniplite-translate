@@ -115,6 +115,8 @@ pub const Config = struct {
     rec_border: bool = true,
     rec_cursor: bool = true,
     rec_click_fx: bool = false,
+    rec_toolbar: bool = true,
+    rec_include_toolbar: bool = false,
     rec_audio: i32 = 0,
 
     // Color Picker
@@ -210,6 +212,7 @@ pub const Config = struct {
     // Set a hotkey string into slot idx.
     pub fn set_hotkey(self: *Config, idx: usize, text: []const u8) void {
         if (idx >= HOTKEY_COUNT) return;
+        if (HotkeySlot.required(idx) and (Hotkey.parse(text) orelse return).key == 0) return;
         const n = @min(text.len, self.hotkeys[idx].len - 1);
         @memset(&self.hotkeys[idx], 0);
         @memcpy(self.hotkeys[idx][0..n], text[0..n]);
@@ -266,6 +269,8 @@ pub const Config = struct {
                 self.rec_border = def.rec_border;
                 self.rec_cursor = def.rec_cursor;
                 self.rec_click_fx = def.rec_click_fx;
+                self.rec_toolbar = def.rec_toolbar;
+                self.rec_include_toolbar = def.rec_include_toolbar;
                 self.rec_audio = def.rec_audio;
             },
             4 => {

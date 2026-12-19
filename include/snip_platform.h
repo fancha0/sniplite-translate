@@ -225,6 +225,7 @@ typedef struct {
     void (*nudge_cursor)(void *context, int32_t display, int32_t dx, int32_t dy);
     /* Zero only when another recording can start. Includes the ready bar. */
     int (*record_state)(void);
+    void (*record_command)(bool stop);
     /* Absolute offset from the opening position, in display pixels. */
     bool (*pin_move_editor)(void *context, int32_t dx, int32_t dy);
     /* Optional opaque BGRA copy from a frozen display. Write only the

@@ -3,7 +3,6 @@ const types = @import("../platform/platform.zig");
 const draw = @import("../graphics/draw.zig");
 const Rect = types.Rect;
 const Annotation = @import("annotation.zig").Annotation;
-const ToolKind = @import("tools.zig").ToolKind;
 
 // Operation types recorded on the full undo/redo history stack.
 const OpKind = enum(u8) {
@@ -252,18 +251,24 @@ pub const AnnotationList = struct {
         return false;
     }
 
-    // Keep ordinary strokes local. Only spotlights and magnifiers use the
-    // entire selection as part of their drawing geometry.
-    pub fn preview_bounds(self: *const AnnotationList, live: ?*const Annotation, selection: Rect, scale: f32) Rect {
+    const Preview = struct { bounds: Rect = .{}, tracks_selection: bool = false };
+
+    // The preview can cross the crop. Only spotlights and lenses need
+    // the crop itself as part of their drawing geometry.
+    pub fn preview_bounds(self: *const AnnotationList, live: ?*const Annotation, selection: Rect, limit: Rect, scale: f32) Preview {
         var area = Rect{};
+        var tracks_selection = false;
         const extra: i32 = @intFromFloat(@ceil(8 * scale));
         for (0..self.items.items.len + @as(usize, @intFromBool(live != null))) |i| {
             const a = if (i < self.items.items.len) &self.items.items[i] else live.?;
-            if (a.tool == .spot or a.tool == .lens) return selection;
+            if (a.tool == .spot or a.tool == .lens) {
+                area = area.unite(selection);
+                tracks_selection = true;
+            }
             var bounds = a.bounds(scale);
             if (a.tool == .text and a.text_utf8.items.len != 0 and a.line_height == 0) {
                 // Unmeasured text falls back to the native rasterizer.
-                bounds.right = selection.right;
+                bounds.right = limit.right;
                 bounds.bottom = @max(bounds.bottom, a.start.y + @as(i32, @intFromFloat(@ceil(a.effective_stroke_px(scale) * 2))));
             }
             area = area.unite(bounds.inflate(extra));
@@ -274,23 +279,17 @@ pub const AnnotationList = struct {
         area.top &= ~@as(i32, 31);
         area.right = (area.right + 31) & ~@as(i32, 31);
         area.bottom = (area.bottom + 31) & ~@as(i32, 31);
-        return area.intersect(selection);
+        return .{ .bounds = area.intersect(limit), .tracks_selection = tracks_selection };
     }
 
-    // Drawing over older shapes must not move them. Text and lens tools can
-    // reselect their own objects without testing unrelated freehand paths.
-    pub fn pick(self: *const AnnotationList, px: i32, py: i32, scale: f32, area: Rect, tool: ToolKind, picked: ?usize) ?usize {
-        if (tool != .none and tool != .text and tool != .number and tool != .lens) {
-            const i = picked orelse return null;
-            if (i >= self.items.items.len) return null;
-            return if (self.items.items[i].hit_test(px, py, scale)) i else null;
-        }
+    // Pick from the front, including older strokes. The text tool ignores non-text layers.
+    pub fn pick(self: *const AnnotationList, px: i32, py: i32, scale: f32, area: Rect, text_only: bool) ?usize {
         var spot: ?usize = null;
         var idx = self.items.items.len;
         while (idx > 0) {
             idx -= 1;
             const a = &self.items.items[idx];
-            if (tool != .none and a.tool != tool) continue;
+            if (text_only and a.tool != .text) continue;
             if (a.tool == .lens and a.lens(area).display.contains(px, py)) return idx;
             if (!a.hit_test(px, py, scale)) continue;
             // A spotlight is transparent inside. Leave the annotations there editable.
@@ -371,8 +370,9 @@ pub const AnnotationList = struct {
         src_bg: ?*const draw.Surface,
         scale: f32,
         platform: ?*const types.Platform,
+        selection: Rect,
     ) void {
-        self.render_scene(live_anno, dst, src_bg, scale, platform, null);
+        self.render_scene(live_anno, dst, src_bg, scale, platform, selection, null);
     }
 
     pub fn render_scene(
@@ -382,6 +382,7 @@ pub const AnnotationList = struct {
         src_bg: ?*const draw.Surface,
         scale: f32,
         platform: ?*const types.Platform,
+        selection: Rect,
         translation: ?*const @import("../capture/translate.zig").Translation,
     ) void {
         const holes = Spotlights{ .items = self.items.items, .live = live_anno };
@@ -390,17 +391,23 @@ pub const AnnotationList = struct {
         if (dst.viewport != null) {
             // The preview starts transparent. Write the premultiplied mask
             // directly instead of blending it over millions of zeroes.
-            dst.clear(dst.clip, if (masked) @as(u32, draw.spotlight_alpha) << 24 else 0);
-        }
-        if (translation) |tr| tr.render(dst, platform);
-        if (dst.viewport != null) {
+            const mask = @as(u32, draw.spotlight_alpha) << 24;
+            const inside = masked and dst.clip.intersect(selection).equals(dst.clip);
+            dst.clear(dst.clip, if (inside) mask else 0);
+            if (masked and !inside) dst.clear(selection, mask);
+            if (translation) |tr| tr.render(dst, platform);
             var it = holes;
             while (it.next()) |hole| dst.clear(hole, 0);
-        } else if (masked) draw.draw_spotlight(dst, holes);
+        } else {
+            if (translation) |tr| tr.render(dst, platform);
+            if (masked) draw.draw_spotlight(dst, holes);
+        }
 
         for (self.items.items) |*anno| {
             if (anno.tool == .lens) {
-                self.render_lens(anno, holes, masked, dst, src_bg orelse continue, scale, platform);
+                var lens_dst = dst.*;
+                lens_dst.viewport = selection;
+                self.render_lens(anno, holes, masked, &lens_dst, src_bg orelse continue, scale, platform);
             } else if (anno.tool != .spot) {
                 anno.render(dst, src_bg, scale, platform);
             }

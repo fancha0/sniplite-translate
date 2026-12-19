@@ -20,6 +20,7 @@
 #define TIMER_HOTKEY_RETRY 35
 #define TIMER_HOTKEY_FOCUS 36
 #define TIMER_CAPTURE_FOCUS 37
+#define TIMER_PIN_ORDER 38
 
 static win_context_t g_win_ctx;
 static NOTIFYICONDATAW g_tray;
@@ -133,6 +134,7 @@ static bool sync_hotkeys(bool suspend) {
     win_record_sync_pause(!suspend && snip_core_record_pause_available(wanted));
     if (!resident) {
         win_priority_sync(hwnd, g_priority && !g_hotkeys_disabled ? priority : NULL);
+        win_record_stop_available(g_tray_visible);
         return false;
     }
     uint32_t busy = 0, failures = 0;
@@ -158,6 +160,7 @@ static bool sync_hotkeys(bool suspend) {
         failures &= ~busy;
         busy = 0;
     }
+    win_record_stop_available(g_tray_visible || g_registered[SNIP_HOTKEY_RECORD].key);
     snip_core_hotkey_errors(failures);
     if (g_unavailable != failures) {
         g_unavailable = failures;
@@ -270,6 +273,7 @@ static void CALLBACK on_foreground(HWINEVENTHOOK hook, DWORD event, HWND hwnd, L
     (void)thread;
     (void)time;
     if (hook == g_foreground_hook) {
+        if (g_win_ctx.pin_count) SetTimer(g_win_ctx.daemon_hwnd, TIMER_PIN_ORDER, 180, NULL);
         update_foreground(IsWindow(hwnd) ? hwnd : NULL);
         /* Restoring a window can activate a temporary foreground window
          * first. Recheck once after the activation messages settle. */
@@ -307,7 +311,7 @@ static void update_foreground(HWND activated) {
 }
 
 static void sync_foreground_hook(void) {
-    bool enabled = g_fullscreen || *snip_core_block_apps() || (g_unavailable && !g_hotkeys_disabled);
+    bool enabled = g_win_ctx.pin_count || g_fullscreen || *snip_core_block_apps() || (g_unavailable && !g_hotkeys_disabled);
     if (enabled && !g_foreground_hook) {
         g_foreground_hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
                                            NULL, on_foreground, 0, 0, WINEVENT_OUTOFCONTEXT);
@@ -315,6 +319,12 @@ static void sync_foreground_hook(void) {
         UnhookWinEvent(g_foreground_hook);
         g_foreground_hook = NULL;
     }
+}
+
+void win_watch_pin_order(void) {
+    sync_foreground_hook();
+    if (g_win_ctx.pin_count) SetTimer(g_win_ctx.daemon_hwnd, TIMER_PIN_ORDER, 320, NULL);
+    else KillTimer(g_win_ctx.daemon_hwnd, TIMER_PIN_ORDER);
 }
 
 static void watch_foreground(bool fullscreen) {
@@ -518,6 +528,7 @@ void win_apply_preferences(void) {
     if (prefs.show_tray != g_tray_visible) {
         if (prefs.show_tray) tray_add();
         else if (Shell_NotifyIconW(NIM_DELETE, &g_tray)) g_tray_visible = false;
+        win_record_stop_available(g_tray_visible || g_registered[SNIP_HOTKEY_RECORD].key);
     }
 }
 
@@ -677,6 +688,11 @@ static void tray_capture(HWND hwnd) {
 static LRESULT CALLBACK daemon_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
     if (msg == WM_UPDATE_READY) {
         win_update_finish(&g_win_ctx);
+        return 0;
+    }
+    if (msg == WM_TIMER && wparam == TIMER_PIN_ORDER) {
+        KillTimer(hwnd, TIMER_PIN_ORDER);
+        win_pin_restore_order(&g_win_ctx);
         return 0;
     }
     if (msg == WM_TIMER && wparam == TIMER_CAPTURE_FOCUS) {
@@ -858,6 +874,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR cmdline, int show) 
     plat.long_capture_start = win_long_capture_start;
     plat.record_start = win_record_start;
     plat.record_state = win_record_state;
+    plat.record_command = win_record_command;
     plat.quick_save = quick_save;
     plat.pin_clipboard = pin_clipboard;
     plat.pin_close_all = close_pins;

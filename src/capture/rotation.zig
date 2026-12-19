@@ -113,14 +113,12 @@ pub const Compass = struct {
     }
 };
 
-// Clip against four edges once per scanline. Interior pixels, including
-// annotations, stay untouched. Read outside spans from the frozen capture.
-pub fn shade(points: *const [4]Point, band: Rect, output: [*]u32, source: [*]const u32, pitch: usize, dst_pitch: usize, stroke: f32, color: u32) void {
+// Dim the composited band in place so marks and background share the same mask.
+pub fn shade(points: *const [4]Point, band: Rect, output: [*]u32, dst_pitch: usize, stroke: f32, color: u32) void {
     const width: usize = @intCast(band.width());
     var y = band.top;
     while (y < band.bottom) : (y += 1) {
         const dst = output + @as(usize, @intCast(y - band.top)) * dst_pitch;
-        const src = source + @as(usize, @intCast(y)) * pitch + @as(usize, @intCast(band.left));
         var l = band.right;
         var r = band.left;
         for (points, 0..) |p, i| {
@@ -131,12 +129,12 @@ pub fn shade(points: *const [4]Point, band: Rect, output: [*]u32, source: [*]con
             r = @max(r, ix);
         }
         if (r <= band.left or l >= band.right or l >= r) {
-            pixel.dim_row(dst, src, width);
+            pixel.dim_row(dst, dst, width);
         } else {
-            if (l > band.left) pixel.dim_row(dst, src, @intCast(l - band.left));
+            if (l > band.left) pixel.dim_row(dst, dst, @intCast(l - band.left));
             if (r < band.right) {
                 const off: usize = @intCast(r - band.left);
-                pixel.dim_row(dst + off, src + off, width - off);
+                pixel.dim_row(dst + off, dst + off, width - off);
             }
         }
     }

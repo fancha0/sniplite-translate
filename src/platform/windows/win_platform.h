@@ -104,6 +104,7 @@ struct ID3D11Device;
 struct win_present *win_present_open(struct ID3D11Device *);
 struct win_present *win_present_ref(struct win_present *);
 void win_present_release(struct win_present *);
+bool win_scene_attach(struct win_scene *, HWND);
 bool win_scene_commit(struct win_scene *);
 struct win_scene *win_scene_freeze(struct win_present *, struct ID3D11DeviceContext *, struct ID3D11Texture2D *,
                                    int, int);
@@ -254,6 +255,8 @@ bool win_pin_create(void *ctx,
                     int32_t h,
                     int32_t stride);
 void win_pin_toggle_all(void *ctx);
+void win_watch_pin_order(void);
+void win_pin_restore_order(win_context_t *win);
 void win_pin_close_all(win_context_t *win);
 bool win_pin_open(win_context_t *win, const wchar_t *path, SIZE *size);
 bool win_save_in(wchar_t path[MAX_PATH], const uint32_t *px, int w, int h, const uint8_t *png, size_t length);
@@ -294,6 +297,7 @@ void win_long_cancel(void);
 int win_record_state(void);
 void win_record_shortcuts(bool enable);
 void win_record_sync_pause(bool allowed);
+void win_record_stop_available(bool available);
 typedef enum { WIN_UPDATE_CHECK, WIN_UPDATE_AUTO, WIN_UPDATE_INSTALL } win_update_request_t;
 void win_update_start(win_context_t *win, win_update_request_t request);
 void win_tray_update(const char *tag);

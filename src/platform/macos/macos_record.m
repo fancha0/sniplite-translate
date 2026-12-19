@@ -190,6 +190,7 @@ typedef struct {
 - (void)dragFrame:(int)edges selection:(NSRect)r dx:(CGFloat)dx dy:(CGFloat)dy;
 - (void)positionBar;
 - (void)updateFrame;
+- (BOOL)wantsPan:(NSEventModifierFlags)flags;
 - (void)checkPan;
 - (void)updatePopup;
 - (void)resumeVideo;
@@ -197,6 +198,7 @@ typedef struct {
 @end
 
 static SnipRecordView *g_recording;
+static bool stop_available;
 /* The host owns Carbon registration. The standalone encoder has none. */
 bool (*macos_pause_shortcut)(bool enable);
 
@@ -248,7 +250,7 @@ static NSColor *accent(void) {
 
 - (void)mouseDown:(NSEvent *)event {
     if (_side == EdgeMove) {
-        if (!(event.modifierFlags & NSEventModifierFlagOption)) return [_owner checkPan];
+        if (![_owner wantsPan:event.modifierFlags]) return [_owner checkPan];
         [NSCursor.closedHandCursor set];
     } else if (_guideStyle != SNIP_GUIDE_EDITABLE) return;
     _selection = [_owner frameSelection];
@@ -386,17 +388,22 @@ static NSPanel *auxiliary_panel(NSInteger level) {
     if (!_prefs.rec_border && _bar.phase != SNIP_REC_IDLE) [self updateFrame];
 }
 
+- (BOOL)wantsPan:(NSEventModifierFlags)flags {
+    BOOL option = (flags & NSEventModifierFlagOption) != 0;
+    return (_bar.phase == SNIP_REC_IDLE) != option;
+}
+
 /* Nonactivating windows don't get flagsChanged: in another app. Poll just the
  * modifier from the recorder's timer. Never intercept an existing drag. */
 - (void)checkPan {
-    BOOL option = (NSEvent.modifierFlags & NSEventModifierFlagOption) != 0;
-    if (!option && !_pan.visible) return;
+    BOOL wanted = [self wantsPan:NSEvent.modifierFlags];
+    if (!wanted && !_pan.visible) return;
     SnipRecordEdge *view = (SnipRecordEdge *)_pan.contentView;
     BOOL enabled = _bar.phase != SNIP_REC_PREPARING && _bar.phase != SNIP_REC_FINALIZING && !snip_core_is_capturing() && !NSApp.modalWindow;
     NSUInteger buttons = NSEvent.pressedMouseButtons;
     if (enabled && _pan.visible) {
         if (view->_drag && ((buttons & 1) || queued_button(_pan, NSEventMaskLeftMouseUp))) return;
-        if (!view->_drag && (!option || (buttons & 1)) && queued_button(_pan, NSEventMaskLeftMouseDown)) return;
+        if (!view->_drag && (!wanted || (buttons & 1)) && queued_button(_pan, NSEventMaskLeftMouseDown)) return;
     }
     if (view->_drag) {
         view->_drag = 0;
@@ -404,7 +411,7 @@ static NSPanel *auxiliary_panel(NSInteger level) {
     }
     NSPoint p = NSEvent.mouseLocation;
     NSRect region = [self guideRegion];
-    BOOL inside = enabled && option && !buttons && NSPointInRect(p, region);
+    BOOL inside = enabled && wanted && !buttons && NSPointInRect(p, region);
     if (inside) {
         NSInteger top = [NSWindow windowNumberAtPoint:p belowWindowWithWindowNumber:0];
         if (top == _pan.windowNumber)
@@ -414,7 +421,7 @@ static NSPanel *auxiliary_panel(NSInteger level) {
     }
     if (inside) {
         /* Bound the backing surface even for full-size Retina recordings. */
-        if (!_pan.visible || !NSPointInRect(p, NSInsetRect(_pan.frame, 16, 16))) {
+        if (!_pan.visible || !NSContainsRect(region, _pan.frame) || !NSPointInRect(p, NSInsetRect(_pan.frame, 16, 16))) {
             [_pan setFrame:NSIntersectionRect(region, NSMakeRect(p.x - 96, p.y - 96, 192, 192)) display:YES];
             [_pan orderFrontRegardless];
         }
@@ -424,7 +431,7 @@ static NSPanel *auxiliary_panel(NSInteger level) {
         [_pan orderOut:nil];
         if (_bar.phase == SNIP_REC_COUNTDOWN) _popup.ignoresMouseEvents = NO;
         if (!snip_core_is_capturing() && !NSApp.modalWindow &&
-            (!option || !NSPointInRect(p, region) || _bar.phase == SNIP_REC_PREPARING || _bar.phase == SNIP_REC_FINALIZING)) [NSCursor.arrowCursor set];
+            (!wanted || !NSPointInRect(p, region) || _bar.phase == SNIP_REC_PREPARING || _bar.phase == SNIP_REC_FINALIZING)) [NSCursor.arrowCursor set];
     }
 }
 
@@ -542,6 +549,10 @@ static NSPanel *auxiliary_panel(NSInteger level) {
 }
 
 - (void)updatePopup {
+    if (!_prefs.rec_toolbar && (_bar.live || _bar.phase == SNIP_REC_PREPARING)) {
+        [_popup orderOut:nil];
+        return;
+    }
     int32_t cx = 0;
     BOOL cd = _bar.phase == SNIP_REC_COUNTDOWN;
     bool hasShortcut = _bar.hover == SNIP_REC_PAUSE
@@ -1154,7 +1165,8 @@ static NSPanel *auxiliary_panel(NSInteger level) {
     for (SCWindow *window in content.windows) {
         BOOL pan = window.windowID == _pan.windowNumber;
         panExcluded |= pan;
-        BOOL own = pan || window.windowID == _panel.windowNumber || window.windowID == _popup.windowNumber;
+        BOOL controls = window.windowID == _panel.windowNumber || window.windowID == _popup.windowNumber;
+        BOOL own = pan || (controls && !_prefs.rec_include_toolbar);
         for (int i = 0; !own && i < 4; ++i) own = window.windowID == _guide[i].windowNumber;
         if (own) [exclude addObject:window];
     }
@@ -1232,7 +1244,16 @@ static NSPanel *auxiliary_panel(NSInteger level) {
     if (macos_pause_shortcut) macos_pause_shortcut(true);
     [self updatePopup];
     [self updateFrame];
+    if (!stop_available) _prefs.rec_toolbar = true;
+    if (!_prefs.rec_toolbar) return;
     if (_panel.keyWindow) [_panel orderOut:nil];
+    [self positionBar];
+    [_panel orderFrontRegardless];
+}
+
+- (void)ensureStopVisible {
+    if (_prefs.rec_toolbar || !_bar.live || _bar.phase == SNIP_REC_FINALIZING) return;
+    _prefs.rec_toolbar = true;
     [self positionBar];
     [_panel orderFrontRegardless];
 }
@@ -1403,6 +1424,7 @@ static NSPanel *auxiliary_panel(NSInteger level) {
             [self updateSource];
             break;
         case SNIP_FX_COUNTDOWN:
+            [self checkPan];
             _panel.alphaValue = 0;
             _panel.ignoresMouseEvents = YES;
             [self updateFrame];
@@ -1414,6 +1436,9 @@ static NSPanel *auxiliary_panel(NSInteger level) {
             macos_pause_notices(YES);
             _panel.alphaValue = 1;
             _panel.ignoresMouseEvents = NO;
+            // Hide before ScreenCaptureKit receives its first frame.
+            if (!stop_available) _prefs.rec_toolbar = true;
+            if (!_prefs.rec_toolbar) [_panel orderOut:nil];
             [self updateFrame];
             snip_core_record_remember(&_bar);
             [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:NO
@@ -1478,10 +1503,15 @@ int macos_record_state(void) {
     return [g_recording recordingState];
 }
 
+void macos_record_stop_available(bool available) {
+    stop_available = available;
+    if (!available) [g_recording ensureStopVisible];
+}
+
 void macos_record_set_border(bool visible) {
     [g_recording setBorderVisible:visible];
 }
 
-void macos_record_command(BOOL stop) {
+void macos_record_command(bool stop) {
     if (macos_record_state() > 0) [g_recording performAction:stop ? SNIP_REC_STOP : SNIP_REC_PAUSE];
 }

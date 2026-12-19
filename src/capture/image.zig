@@ -56,7 +56,7 @@ pub const Scene = struct {
         var dst = draw.Surface{ .pixels = out.ptr, .stride = w, .clip = .{ .right = w, .bottom = h } };
         var bg = dst;
         bg.pixels = @constCast(pixels);
-        scaled.render_all(null, &dst, &bg, scale, self.platform);
+        scaled.render_all(null, &dst, &bg, scale, self.platform, dst.clip);
         return .{ .pixels = out, .width = w, .height = h };
     }
 
@@ -137,7 +137,7 @@ pub const Scene = struct {
                 .clip = area,
                 .background = if (transparent) &bg else null,
             };
-            self.annotations.render_scene(null, &dst, &bg, disp.scale_factor, self.platform, translation);
+            self.annotations.render_scene(null, &dst, &bg, disp.scale_factor, self.platform, dst.clip, translation);
         }
         if (rotated) self.rotation.crop(self.selection, area, canvas, pixels);
         return image;

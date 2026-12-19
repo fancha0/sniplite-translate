@@ -260,6 +260,13 @@ pub const Annotation = struct {
         return .{ .left = self.start.x, .top = self.start.y, .right = self.end.x, .bottom = self.end.y };
     }
 
+    // Keep the middle of even a very short label available for caret placement.
+    pub fn text_interior(self: *const Annotation, p: Point, scale: f32) bool {
+        const box = self.text_box();
+        const inset = @min(@as(i32, @intFromFloat(@round(2 * scale))), @divTrunc(@min(box.width(), box.height()), 4));
+        return box.inflate(-inset).contains(p.x, p.y);
+    }
+
     // Measure the prefix in the same face, weight and scale as the annotation.
     pub fn text_x(self: *const Annotation, platform: *const types.Platform, scale: f32, offset: usize) i32 {
         const start = self.line_start(offset);
@@ -538,11 +545,9 @@ pub const Annotation = struct {
                 return dx * dx + dy * dy <= r * r;
             },
             .text => {
-                // Let the ends of a short word be grabbed from the side without
-                // stealing the line below it from the I-beam.
-                const pad: i32 = @intFromFloat(@round(3 * scale));
-                const r = self.text_box();
-                return !r.is_empty() and py >= r.top and py < r.bottom and px >= r.left - pad and px < r.right + pad;
+                // Allow a grab just outside all four sides of the visible frame.
+                const frame = self.handle_box(scale) orelse return false;
+                return frame.inflate(@intFromFloat(@round(3 * scale))).contains(px, py);
             },
             .none => return false,
         }

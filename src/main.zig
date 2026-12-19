@@ -52,6 +52,8 @@ const NativeSettings = extern struct {
     rec_audio: i32,
     detect_mode: i32,
     rec_click_fx: bool,
+    rec_toolbar: bool,
+    rec_include_toolbar: bool,
     hdr_output: bool,
     ocr_enabled: bool,
     save_jpeg: bool,
@@ -361,8 +363,8 @@ pub export fn snip_core_rotation(display: i32, points: *[4]types.Point) callconv
     return true;
 }
 
-pub export fn snip_core_rotation_band(points: *const [4]types.Point, band: types.Rect, dst: [*]u32, src: [*]const u32, stride: usize, dst_pitch: usize, scale: f32, color: u32) callconv(.c) void {
-    rotation.shade(points, band, dst, src, stride, dst_pitch, @max(1.5, 1.5 * scale), color);
+pub export fn snip_core_rotation_band(points: *const [4]types.Point, band: types.Rect, dst: [*]u32, dst_pitch: usize, scale: f32, color: u32) callconv(.c) void {
+    rotation.shade(points, band, dst, dst_pitch, @max(1.5, 1.5 * scale), color);
 }
 
 // Blend one clipped layer into the software backbuffer.
@@ -381,8 +383,8 @@ pub export fn snip_core_pin_transform(dst: ?[*]u32, src: ?[*]const u32, w: i32, 
     return true;
 }
 
-pub export fn snip_core_pin_zoom(current: f32, steps: i32, longest: i32) callconv(.c) f32 {
-    return pin.zoom(current, steps, longest);
+pub export fn snip_core_pin_zoom(current: f32, steps: i32, longest: i32, initial_fit: f32) callconv(.c) f32 {
+    return pin.zoom(current, steps, longest, initial_fit);
 }
 
 // The two common pin actions reuse editor shortcuts, including disabled keys.
@@ -477,6 +479,8 @@ fn native_settings(cfg: *const config.Config, has_ocr: bool) NativeSettings {
         .rec_audio = cfg.rec_audio,
         .detect_mode = @backingInt(cfg.detect_mode),
         .rec_click_fx = cfg.rec_click_fx,
+        .rec_toolbar = cfg.rec_toolbar,
+        .rec_include_toolbar = cfg.rec_toolbar and cfg.rec_include_toolbar,
         .hdr_output = cfg.hdr_output,
         .save_jpeg = cfg.default_format == .jpeg,
         .ocr_enabled = cfg.ocr_enabled and has_ocr,
@@ -731,18 +735,27 @@ pub export fn snip_core_file_suffix(index: u32, out: *[5]u8) callconv(.c) bool {
 }
 
 // Validate all overrides before changing any active binding. An empty slot
-// keeps its current value. "None" explicitly clears a shortcut.
+// keeps its current value. "None" clears an optional shortcut.
 pub export fn snip_core_override_hotkeys(keys: *const config.TemporaryKeys) callconv(.c) bool {
     const state = &(core_state orelse return false);
     var pending = state.session.temporary;
-    for (keys, &pending) |*raw, *dest| {
+    for (keys, &pending, 0..) |*raw, *dest, slot| {
         if (raw[0] == 0) continue;
         const text = std.mem.sliceTo(raw, 0);
         if (text.len == raw.len) return false;
         const key = config.Hotkey.parse(text) orelse return false;
+        if (key.key == 0 and config.HotkeySlot.required(slot)) return false;
         const name = key.label(dest) orelse return false;
         if (key.key == 0) @memcpy(dest[0..name.len], name);
         dest[name.len] = 0;
+    }
+    // Never let a process override silently steal a required shortcut.
+    for (0..config.HOTKEY_COUNT) |slot| {
+        if (!config.HotkeySlot.required(slot)) continue;
+        const key = state.cfg.effective_key(&pending, slot);
+        for (0..config.HOTKEY_COUNT) |other| {
+            if (slot != other and std.mem.eql(u8, key, state.cfg.effective_key(&pending, other))) return false;
+        }
     }
     state.session.temporary = pending;
     return true;

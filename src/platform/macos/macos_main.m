@@ -363,6 +363,7 @@ static OSStatus hotkey_handler(EventHandlerCallRef next, EventRef event, void *u
 
 static void sync_hotkeys(bool suspend) {
     if (cli_once) {
+        macos_record_stop_available(false);
         if (macos_pause_shortcut) macos_pause_shortcut(!suspend);
         macos_sync_event_tap();
         return;
@@ -385,7 +386,9 @@ static void sync_hotkeys(bool suspend) {
         }
     }
     if (macos_pause_shortcut) macos_pause_shortcut(!suspend);
+    NSStatusItem *item = (__bridge NSStatusItem *)g_mac_ctx.status_item;
     if (suspend) {
+        macos_record_stop_available(item.visible);
         if (g_hotkeys_disabled || g_yielding) macos_sync_event_tap();
         return;
     }
@@ -406,6 +409,7 @@ static void sync_hotkeys(bool suspend) {
         for (uint32_t i = 0; i < SNIP_HOTKEY_COUNT; ++i)
             if (shortcut_active(i)) failures &= ~(1u << i);
     }
+    macos_record_stop_available(item.visible || shortcut_active(SNIP_HOTKEY_RECORD));
     snip_core_hotkey_errors(failures);
 }
 
@@ -873,6 +877,7 @@ int main(int argc, const char **argv) {
         plat.long_capture_start = macos_long_capture_start;
         plat.record_start = macos_record_start;
         plat.record_state = macos_record_state;
+        plat.record_command = macos_record_command;
         plat.quick_save = macos_quick_save;
         plat.pin_clipboard = pin_clipboard;
         plat.pin_close_all = close_pins;
