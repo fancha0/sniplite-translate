@@ -231,6 +231,7 @@ fn windows_app(
             "src/platform/windows/win_wgc.c",
             "src/platform/windows/win_hdr.c",
             "src/platform/windows/win_ocr.c",
+            "src/platform/windows/win_translate.c",
             "src/platform/windows/win_offline.c",
             "src/platform/windows/ocr/module.c",
         },

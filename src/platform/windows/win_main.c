@@ -744,6 +744,10 @@ static LRESULT CALLBACK daemon_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPAR
         win_ocr_complete(&g_win_ctx);
         return 0;
     }
+    if (msg == WM_TRANSLATE_DONE) {
+        win_translate_complete((void *)lparam);
+        return 0;
+    }
     if (msg == WM_TIMER && wparam == TIMER_MENU_CAPTURE) {
         tray_capture(hwnd);
         return 0;
@@ -869,6 +873,12 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR cmdline, int show) 
     plat.config_replace = snip_config_replace;
     plat.request_quit = win_request_quit;
     plat.ocr_recognize_async = win_ocr_recognize_async;
+    plat.ocr_recognize_lines_async = win_ocr_recognize_lines_async;
+    plat.translate_request = win_translate_request;
+    plat.notify = win_translate_notify;
+    plat.translate_settings = win_translate_settings;
+    plat.translate_image_base64 = win_translate_image_base64;
+    plat.translate_image_free = win_translate_image_free;
     plat.ocr_show_result = win_ocr_show_result;
     plat.ocr_panel = win_ocr_panel;
     plat.long_capture_start = win_long_capture_start;

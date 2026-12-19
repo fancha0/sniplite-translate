@@ -293,6 +293,7 @@ translate_model	Model	模型	模型	モデル	모델	Modèle	Modell	Modelo
 translate_api_key	API key	API 密钥	API 金鑰	API キー	API 키	Clé API	API-Schlüssel	Clave API
 translate_key_saved	API key is stored in Keychain	API 密钥已保存在钥匙串	API 金鑰已儲存在鑰匙圈	API キーはキーチェーンに保存されています	API 키가 키체인에 저장되어 있습니다	La clé API est stockée dans le trousseau	API-Schlüssel ist im Schlüsselbund gespeichert	La clave API está guardada en el Llavero
 translate_key_missing	API key is not set	未设置 API 密钥	未設定 API 金鑰	API キーが未設定です	API 키가 설정되지 않았습니다	Clé API non définie	API-Schlüssel nicht festgelegt	Clave API sin configurar
+translate_key_saved_windows	API key is stored in Windows Credential Manager	API 密钥已保存在 Windows 凭据管理器	API 金鑰已儲存在 Windows 認證管理員	API キーは Windows 資格情報マネージャーに保存されています	API 키가 Windows 자격 증명 관리자에 저장되어 있습니다	La clé API est stockée dans le Gestionnaire d’informations d’identification de Windows	API-Schlüssel ist im Windows-Anmeldeinformationsmanager gespeichert	La clave API está guardada en el Administrador de credenciales de Windows
 translate_target	Target language	目标语言	目標語言	翻訳先の言語	대상 언어	Langue cible	Zielsprache	Idioma de destino
 translate_custom_language	Custom language	自定义语言	自訂語言	カスタム言語	사용자 지정 언어	Langue personnalisée	Eigene Sprache	Idioma personalizado
 translate_test	Test connection	测试连接	測試連線	接続をテスト	연결 테스트	Tester la connexion	Verbindung testen	Probar conexión

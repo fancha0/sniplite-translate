@@ -287,7 +287,7 @@ pub const PrefsUi = struct {
 
     // Switch active page and reset scroll/dropdown state.
     pub fn set_page(self: *PrefsUi, page_index: u32) void {
-        self.active_page = @min(page_index, if (builtin.os.tag == .macos) @as(u32, 10) else 9);
+        self.active_page = @min(page_index, if (builtin.os.tag == .macos or builtin.os.tag == .windows) @as(u32, 10) else 9);
         self.scroll_y = 0;
         self.blur();
     }
@@ -319,7 +319,7 @@ pub const PrefsUi = struct {
         self.field = .none;
         self.field_count = 0;
 
-        const include_translate = builtin.os.tag == .macos;
+        const include_translate = builtin.os.tag == .macos or builtin.os.tag == .windows;
         const locale = i18n.Locale{ .language = cfg.active_language() };
         self.choice_count = 0;
         const rail_w = rail_width(width, scale);
@@ -630,7 +630,11 @@ pub const PrefsUi = struct {
                     self.add_field_row(x0, &y, split, field_w, row_h, gap, scale, locale.tr(.translate_model), cfg.translate_model_name(), pane_w, .apply_translate_model, .tr_model_apply, locale);
                 }
                 self.add_field_row(x0, &y, split, field_w, row_h, gap, scale, locale.tr(.translate_api_key), "", pane_w, .apply_translate_key, .tr_key_apply, locale);
-                self.add_text(x0, &y, pane_w, scale, locale.tr(if (self.translate_has_key) .translate_key_saved else .translate_key_missing));
+                const key_id: i18n.StringId = if (self.translate_has_key)
+                    (if (builtin.os.tag == .windows) .translate_key_saved_windows else .translate_key_saved)
+                else
+                    .translate_key_missing;
+                self.add_text(x0, &y, pane_w, scale, locale.tr(key_id));
                 const targets = self.translate_targets(locale);
                 self.add_combo(x0, &y, split, field_w, row_h, gap, .tr_target, locale.tr(.translate_target), targets, cfg.translate_target_index());
                 if (cfg.translate_target_index() == config.Config.TRANSLATE_TARGET_COUNT - 1) {

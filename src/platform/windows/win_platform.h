@@ -48,6 +48,7 @@ uint32_t win_system_language(void);
 
 #define BAND_HEIGHT 64
 #define WM_OCR_INSTALLED (WM_APP + 41)
+#define WM_TRANSLATE_DONE (WM_APP + 42)
 #define WM_OCR_READY (WM_APP + 12)
 #define WM_UPDATE_READY (WM_APP + 14)
 
@@ -270,6 +271,36 @@ bool win_ocr_recognize_async(void *ctx,
                              int32_t stride,
                              snip_ocr_callback_t callback,
                              void *user_data);
+bool win_ocr_recognize_lines_async(void *ctx,
+                                   const uint32_t *px,
+                                   int32_t w,
+                                   int32_t h,
+                                   int32_t stride,
+                                   snip_ocr_lines_callback_t callback,
+                                   void *user_data);
+void win_translate_complete(void *job);
+bool win_translate_has_key(void);
+bool win_translate_save_key(const char *text_utf8, size_t len);
+bool win_translate_request(void *ctx,
+                           const char *url_utf8,
+                           size_t url_len,
+                           const char *body_utf8,
+                           size_t body_len,
+                           const char *api_key_utf8,
+                           size_t api_key_len,
+                           snip_translate_callback_t callback,
+                           void *user_data);
+void win_translate_test(void *ctx);
+void win_translate_notify(void *ctx, const char *text_utf8, size_t text_len);
+void win_translate_settings(void *ctx);
+char *win_translate_image_base64(void *ctx,
+                                 const uint32_t *px,
+                                 int32_t w,
+                                 int32_t h,
+                                 int32_t stride,
+                                 int32_t max_side,
+                                 size_t *out_len);
+void win_translate_image_free(void *ctx, char *data);
 void win_ocr_complete(win_context_t *win);
 bool win_ocr_packed(void);
 bool win_ocr_installed(void);

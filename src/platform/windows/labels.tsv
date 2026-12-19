@@ -72,3 +72,10 @@ sniplite update	sniplite 有新版本	sniplite 有新版本	sniplite の新バ�
 %s is out. Click to update.	%s 已发布，点这里更新。	%s 已發布，點這裡更新。	%s が公開されました。クリックで更新できます。	%s 출시. 클릭하여 업데이트하세요.	%s est disponible. Cliquez pour mettre à jour.	%s ist da. Zum Aktualisieren klicken.	%s disponible. Haz clic para actualizar.
 Show border	显示边框	顯示邊框	枠線を表示	테두리 표시	Afficher la bordure	Rahmen anzeigen	Mostrar borde
 Show shadow	显示阴影	顯示陰影	影を表示	그림자 표시	Afficher l’ombre	Schatten anzeigen	Mostrar sombra
+Translate Screen	截图并翻译	截圖並翻譯	キャプチャして翻訳	캡처 후 번역	Capturer et traduire	Aufnehmen und übersetzen	Capturar y traducir
+Testing connection…	正在测试连接…	正在測試連線…	接続をテスト中…	연결 테스트 중…	Test de la connexion…	Verbindung wird getestet…	Probando conexión…
+Connection OK	连接成功	連線成功	接続しました	연결 성공	Connexion réussie	Verbindung erfolgreich	Conexión correcta
+Connection failed	连接失败	連線失敗	接続に失敗しました	연결 실패	Échec de la connexion	Verbindung fehlgeschlagen	Error de conexión
+Translation failed. Check the translation settings.	翻译失败，请检查翻译设置。	翻譯失敗，請檢查翻譯設定。	翻訳に失敗しました。翻訳設定を確認してください。	번역에 실패했습니다. 번역 설정을 확인하세요.	Échec de la traduction. Vérifiez les paramètres.	Übersetzung fehlgeschlagen. Prüfen Sie die Einstellungen.	Error de traducción. Revisa la configuración.
+Could not save the API key.	无法保存 API 密钥。	無法儲存 API 金鑰。	API キーを保存できませんでした。	API 키를 저장할 수 없습니다.	Impossible d’enregistrer la clé API.	API-Schlüssel konnte nicht gespeichert werden.	No se pudo guardar la clave API.
+Invalid API URL	API 地址无效	API 位址無效	API URL が無効です	API URL이 잘못되었습니다	URL d’API non valide	Ungültige API-URL	URL de API no válida

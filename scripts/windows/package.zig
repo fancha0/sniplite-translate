@@ -5,6 +5,7 @@
 // portable edition carries the optional OCR-2 resources.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const Io = std.Io;
 const mem = std.mem;
 const Archive = @import("archive.zig");
@@ -44,7 +45,7 @@ fn resources(b: Build) ![]const u8 {
     const bytes = b.out.readFileAlloc(b.io, models, b.arena, limit) catch |err| blk: {
         if (err != error.FileNotFound) return err;
         const result = try std.process.run(b.arena, b.io, .{
-            .argv = &.{ "curl.exe", "--disable", "-fsSL", "--proto", "=https", "--retry", "3", "--max-time", "90", model_url },
+            .argv = &.{ if (builtin.os.tag == .windows) "curl.exe" else "curl", "--disable", "-fsSL", "--proto", "=https", "--retry", "3", "--max-time", "90", model_url },
             .stdout_limit = limit,
         });
         if (!result.term.success()) return error.DownloadFailed;
@@ -97,12 +98,18 @@ fn installer(b: Build, nsis: []const u8, app: []const u8) !void {
         "scripts/windows/setup_ui.c", "-luser32", "-lgdi32", "-lshell32", "-lole32", "-luuid",
         "-o", try b.path("ocr-build/setup-ui.dll"),
     });
+    const opt = if (builtin.os.tag == .windows) "/" else "-";
     try b.run(&.{
-        nsis, "/V2", "/INPUTCHARSET", "UTF8",
-        try std.fmt.allocPrint(b.arena, "/DAPP={s}", .{try b.path(app)}),
-        try std.fmt.allocPrint(b.arena, "/DOUT={s}", .{try b.path("ocr-build")}),
-        try std.fmt.allocPrint(b.arena, "/DCONSOLE={s}", .{console}),
-        "/DVERSION=2.0", "/DFILEVERSION=2.0.0.0", "scripts/windows/setup.nsi",
+        nsis,
+        try std.fmt.allocPrint(b.arena, "{s}V2", .{opt}),
+        try std.fmt.allocPrint(b.arena, "{s}INPUTCHARSET", .{opt}),
+        "UTF8",
+        try std.fmt.allocPrint(b.arena, "{s}DAPP={s}", .{ opt, try b.path(app) }),
+        try std.fmt.allocPrint(b.arena, "{s}DOUT={s}", .{ opt, try b.path("ocr-build") }),
+        try std.fmt.allocPrint(b.arena, "{s}DCONSOLE={s}", .{ opt, console }),
+        try std.fmt.allocPrint(b.arena, "{s}DVERSION=2.0", .{opt}),
+        try std.fmt.allocPrint(b.arena, "{s}DFILEVERSION=2.0.0.0", .{opt}),
+        "scripts/windows/setup.nsi",
     });
     // zig fmt: on
 }
@@ -122,11 +129,14 @@ pub fn main(init: std.process.Init) !void {
     };
     if (!mem.eql(u8, args[1], "package") or args.len < 5) return error.MissingBuildArguments;
     const nsis = if (args.len > 5) args[5] else blk: {
-        if (init.environ_map.get("ProgramFiles(x86)")) |base| {
-            const path_name = try std.fs.path.join(arena, &.{ base, "NSIS", "makensis.exe" });
-            if (Io.Dir.cwd().access(init.io, path_name, .{})) |_| break :blk path_name else |_| {}
+        if (builtin.os.tag == .windows) {
+            if (init.environ_map.get("ProgramFiles(x86)")) |base| {
+                const path_name = try std.fs.path.join(arena, &.{ base, "NSIS", "makensis.exe" });
+                if (Io.Dir.cwd().access(init.io, path_name, .{})) |_| break :blk path_name else |_| {}
+            }
+            break :blk "makensis.exe";
         }
-        break :blk "makensis.exe";
+        break :blk "makensis";
     };
     try b.package(try std.fmt.parseInt(usize, args[4], 10), nsis);
 }

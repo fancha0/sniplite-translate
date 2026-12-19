@@ -15,6 +15,15 @@
 
 /* Thin Win32 canvas host for the shared custom-drawn Preferences UI + 320ms ink ripple. */
 #define PREFS_RIPPLE_TIMER_ID 91
+#define PREFS_EXTRA_SLOTS 5
+
+typedef struct {
+    HWND hwnd;
+    UINT action;
+    WNDPROC edit_proc;
+    HFONT font;
+    UINT dpi;
+} win_extra_field_t;
 
 typedef struct {
     win_context_t *win;
@@ -29,6 +38,9 @@ typedef struct {
     WNDPROC edit_proc;
     HFONT field_font;
     UINT field_dpi;
+    win_extra_field_t extras[PREFS_EXTRA_SLOTS];
+    bool translate_key_checked;
+    UINT translate_key_provider;
 } win_prefs_canvas_t;
 
 static win_prefs_canvas_t g_prefs;
@@ -85,13 +97,167 @@ static void field_reset(void) {
 }
 
 /* Keep feedback beside the field, clear of the caret and Apply button. */
-static void field_notice(unsigned message, UINT stay) {
+static void field_notice_hwnd(HWND field, unsigned message, UINT stay) {
     RECT r;
-    if (!GetWindowRect(g_prefs.field, &r)) return;
+    if (!field || !GetWindowRect(field, &r)) return;
     int gap = (r.bottom - r.top) * 2;
     win_label_t label;
     POINT at = {r.right, r.top - gap};
     win_notice_at(at, win_label(label, message), stay);
+}
+
+static void field_notice(unsigned message, UINT stay) {
+    field_notice_hwnd(g_prefs.field, message, stay);
+}
+
+static int extra_slot(UINT action) {
+    switch (action) {
+        case SNIP_FIELD_TRANSLATE_URL: return 0;
+        case SNIP_FIELD_TRANSLATE_MODEL: return 1;
+        case SNIP_FIELD_TRANSLATE_KEY: return 2;
+        case SNIP_FIELD_TRANSLATE_CUSTOM: return 3;
+        case SNIP_FIELD_TRANSLATE_DEEPL_URL: return 4;
+        default: return -1;
+    }
+}
+
+static UINT extra_action(int slot) {
+    static const UINT actions[PREFS_EXTRA_SLOTS] = {
+        SNIP_FIELD_TRANSLATE_URL,
+        SNIP_FIELD_TRANSLATE_MODEL,
+        SNIP_FIELD_TRANSLATE_KEY,
+        SNIP_FIELD_TRANSLATE_CUSTOM,
+        SNIP_FIELD_TRANSLATE_DEEPL_URL,
+    };
+    return slot >= 0 && slot < PREFS_EXTRA_SLOTS ? actions[slot] : 0;
+}
+
+static const char *prefs_extra_text(UINT action) {
+    UINT count = snip_core_prefs_field_count();
+    for (UINT i = 0; i < count; i++) {
+        if (snip_core_prefs_field_action_at(i) == action)
+            return snip_core_prefs_field_text_at(i);
+    }
+    return "";
+}
+
+static void extra_reset(win_extra_field_t *e) {
+    if (!e || !e->hwnd) return;
+    WCHAR value[1024];
+    const char *text = e->action == SNIP_FIELD_TRANSLATE_KEY ? "" : prefs_extra_text(e->action);
+    if (win_wide(text, value, ARRAYSIZE(value))) SetWindowTextW(e->hwnd, value);
+}
+
+static void extra_apply_action(UINT action) {
+    int slot = extra_slot(action);
+    if (slot < 0) return;
+    win_extra_field_t *e = &g_prefs.extras[slot];
+    if (!e->hwnd) return;
+    WCHAR value[1024];
+    int n = GetWindowTextW(e->hwnd, value, ARRAYSIZE(value));
+    if (n < 0) return;
+    if (action == SNIP_FIELD_TRANSLATE_KEY) {
+        char utf8[4096];
+        int bytes = n ? WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, n, utf8, sizeof(utf8) - 1, NULL, NULL) : 0;
+        if (n && bytes <= 0) {
+            MessageBeep(MB_ICONWARNING);
+            return;
+        }
+        utf8[bytes] = 0;
+        if (!win_translate_save_key(utf8, (size_t)bytes)) {
+            field_notice_hwnd(e->hwnd, WL_COULD_NOT_SAVE_THE_API_KEY, 1800);
+            return;
+        }
+        SetWindowTextW(e->hwnd, L"");
+        snip_core_set_translate_key_state(win_translate_has_key());
+        InvalidateRect(GetParent(e->hwnd), NULL, FALSE);
+        return;
+    }
+    WCHAR *start = value, *end = value + n;
+    while (start < end && (*start == L' ' || *start == L'\t' || *start == L'\r' || *start == L'\n')) start++;
+    while (end > start && (end[-1] == L' ' || end[-1] == L'\t' || end[-1] == L'\r' || end[-1] == L'\n')) end--;
+    int count = (int)(end - start);
+    char utf8[4096];
+    int bytes = count ? WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, start, count, utf8, sizeof(utf8) - 1, NULL, NULL) : 0;
+    if (count && bytes <= 0) {
+        MessageBeep(MB_ICONWARNING);
+        return;
+    }
+    utf8[bytes] = 0;
+    if (!snip_core_set_translate_text(action, utf8)) {
+        MessageBeep(MB_ICONWARNING);
+        return;
+    }
+    extra_reset(e);
+    win_apply_preferences();
+    InvalidateRect(GetParent(e->hwnd), NULL, FALSE);
+}
+
+static LRESULT CALLBACK extra_edit_proc(HWND hwnd, UINT msg, WPARAM key, LPARAM data) {
+    int slot = (int)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    if (slot < 0 || slot >= PREFS_EXTRA_SLOTS) return DefWindowProcW(hwnd, msg, key, data);
+    win_extra_field_t *e = &g_prefs.extras[slot];
+    if (msg == WM_SETFOCUS) {
+        snip_core_prefs_blur();
+        InvalidateRect(GetParent(hwnd), NULL, FALSE);
+    } else if (msg == WM_CHAR) {
+        if (key == 1) return SendMessageW(hwnd, EM_SETSEL, 0, -1);
+        if (key == VK_RETURN) {
+            extra_apply_action(e->action);
+            return 0;
+        }
+        if (key == VK_ESCAPE) {
+            extra_reset(e);
+            SetFocus(GetParent(hwnd));
+            return 0;
+        }
+    }
+    return CallWindowProcW(e->edit_proc, hwnd, msg, key, data);
+}
+
+static void extra_layout(HWND parent, UINT dpi) {
+    bool present[PREFS_EXTRA_SLOTS] = {0};
+    snip_rect_t rects[PREFS_EXTRA_SLOTS] = {0};
+    UINT count = snip_core_prefs_field_count();
+    for (UINT i = 0; i < count; i++) {
+        int slot = extra_slot(snip_core_prefs_field_action_at(i));
+        if (slot < 0) continue;
+        present[slot] = true;
+        rects[slot] = snip_core_prefs_field_rect_at(i);
+    }
+    for (int slot = 0; slot < PREFS_EXTRA_SLOTS; slot++) {
+        win_extra_field_t *e = &g_prefs.extras[slot];
+        snip_rect_t r = rects[slot];
+        if (!present[slot] || r.right <= r.left || r.bottom <= r.top) {
+            if (e->hwnd) ShowWindow(e->hwnd, SW_HIDE);
+            continue;
+        }
+        UINT action = extra_action(slot);
+        if (!e->hwnd) {
+            DWORD style = WS_CHILD | ES_AUTOHSCROLL | (action == SNIP_FIELD_TRANSLATE_KEY ? ES_PASSWORD : 0);
+            e->hwnd = CreateWindowExW(0, L"EDIT", NULL, style, 0, 0, 0, 0, parent, NULL,
+                                      GetModuleHandleW(NULL), NULL);
+            if (!e->hwnd) continue;
+            e->action = action;
+            e->edit_proc = (WNDPROC)SetWindowLongPtrW(e->hwnd, GWLP_WNDPROC, (LONG_PTR)extra_edit_proc);
+            SetWindowLongPtrW(e->hwnd, GWLP_USERDATA, (LONG_PTR)slot);
+            SendMessageW(e->hwnd, EM_SETLIMITTEXT, 1023, 0);
+            extra_reset(e);
+        }
+        if (!e->font || e->dpi != dpi) {
+            WCHAR names[1024];
+            int n = GetWindowTextW(e->hwnd, names, ARRAYSIZE(names));
+            HFONT font = win_content_font(win_text_face(names, n), dpi);
+            if (!font) continue;
+            SendMessageW(e->hwnd, WM_SETFONT, (WPARAM)font, FALSE);
+            if (e->font) DeleteObject(e->font);
+            e->font = font;
+            e->dpi = dpi;
+        }
+        int pad = MulDiv(8, dpi, 96), h = MulDiv(20, dpi, 96);
+        SetWindowPos(e->hwnd, NULL, r.left + pad, (r.top + r.bottom - h) / 2,
+                     r.right - r.left - 2 * pad, h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
 }
 
 static void field_apply(void) {
@@ -227,6 +393,17 @@ static void win_prefs_handle_action(uint32_t act) {
             break;
         case 17:
             field_reset();
+            for (int slot = 0; slot < PREFS_EXTRA_SLOTS; slot++) extra_reset(&g_prefs.extras[slot]);
+            break;
+        case 18:
+            win_translate_test(g_prefs.win);
+            break;
+        case SNIP_FIELD_TRANSLATE_URL:
+        case SNIP_FIELD_TRANSLATE_MODEL:
+        case SNIP_FIELD_TRANSLATE_KEY:
+        case SNIP_FIELD_TRANSLATE_CUSTOM:
+        case SNIP_FIELD_TRANSLATE_DEEPL_URL:
+            extra_apply_action(act);
             break;
         case 14:
         case 15:
@@ -278,6 +455,21 @@ static void win_prefs_render(HWND hwnd, HDC target_dc, bool pulse) {
 
     if (!pulse) prefs_caption(hwnd);
 
+    if (snip_core_prefs_active_page() == 10) {
+        UINT provider = snip_core_translate_provider();
+        if (!g_prefs.translate_key_checked || g_prefs.translate_key_provider != provider) {
+            bool changed = g_prefs.translate_key_checked && g_prefs.translate_key_provider != provider;
+            g_prefs.translate_key_checked = true;
+            g_prefs.translate_key_provider = provider;
+            if (changed) {
+                int slot = extra_slot(SNIP_FIELD_TRANSLATE_KEY);
+                if (slot >= 0 && g_prefs.extras[slot].hwnd)
+                    SetWindowTextW(g_prefs.extras[slot].hwnd, L"");
+            }
+            snip_core_set_translate_key_state(win_translate_has_key());
+        }
+    }
+
     // A clamped work area can leave less than two columns of content.
     // Keep the native edit control and the canvas on the same pixel grid.
     UINT dpi = GetDpiForWindow(hwnd);
@@ -288,7 +480,10 @@ static void win_prefs_render(HWND hwnd, HDC target_dc, bool pulse) {
     snip_rect_t dirty = { 0, 0, w, h };
     bool animating = snip_core_prefs_render(g_prefs.pixels, w, h, scale, win_prefs_now_ms(), pulse ? &dirty : NULL);
 
-    if (!pulse) field_layout(hwnd, dpi);
+    if (!pulse) {
+        field_layout(hwnd, dpi);
+        extra_layout(hwnd, dpi);
+    }
     BitBlt(target_dc, dirty.left, dirty.top, dirty.right - dirty.left, dirty.bottom - dirty.top,
            g_prefs.surface, dirty.left, dirty.top, SRCCOPY);
 
@@ -424,7 +619,16 @@ static LRESULT CALLBACK prefs_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARA
         case WM_LBUTTONDOWN: {
             int32_t x = (int32_t)(short)LOWORD(lparam);
             int32_t y = (int32_t)(short)HIWORD(lparam);
-            if (GetFocus() == g_prefs.field) SetFocus(hwnd);
+            HWND focus = GetFocus();
+            if (focus == g_prefs.field) SetFocus(hwnd);
+            else {
+                for (int slot = 0; slot < PREFS_EXTRA_SLOTS; slot++) {
+                    if (focus && focus == g_prefs.extras[slot].hwnd) {
+                        SetFocus(hwnd);
+                        break;
+                    }
+                }
+            }
             uint32_t prev_language = snip_core_language();
             uint32_t act = snip_core_prefs_mouse(SNIP_POINTER_DOWN, x, y, 0.0f, win_prefs_now_ms());
             if (prev_language != snip_core_language()) {
@@ -483,6 +687,12 @@ static LRESULT CALLBACK prefs_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARA
             win_apply_preferences();
             ShowWindow(hwnd, SW_HIDE);
             field_reset();
+            for (int slot = 0; slot < PREFS_EXTRA_SLOTS; slot++) {
+                if (g_prefs.extras[slot].hwnd) {
+                    ShowWindow(g_prefs.extras[slot].hwnd, SW_HIDE);
+                    extra_reset(&g_prefs.extras[slot]);
+                }
+            }
             if (g_prefs.surface) DeleteDC(g_prefs.surface);
             g_prefs.surface = NULL;
             if (g_prefs.dib) DeleteObject(g_prefs.dib);
